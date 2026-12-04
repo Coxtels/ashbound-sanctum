@@ -444,9 +444,10 @@ Remotes.VfxEvent.OnClientEvent:Connect(function(vfxType: unknown, ...: any)
 		end
 	elseif vfxType == "Hit" then
 		local hitPos = args[1]
-		local projectileId = args[2]
+		-- Mendukung format v0.3 (hitPos, damage, enemyModel, damageTag, projectileId?) sekaligus format lama (hitPos, projectileId?)
+		local rawProjectileId = if args[5] ~= nil then args[5] elseif args[3] == nil then args[2] else nil
 		if typeof(hitPos) == "Vector3" then
-			local validId: number? = if type(projectileId) == "number" then projectileId else nil
+			local validId: number? = if type(rawProjectileId) == "number" then rawProjectileId else nil
 			spawnHitVfx(hitPos, validId)
 		end
 	elseif vfxType == "ChainSigil" then

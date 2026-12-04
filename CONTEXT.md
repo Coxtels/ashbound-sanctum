@@ -1,7 +1,7 @@
 # CONTEXT.md — Ashbound Sanctum (Project Handoff & State)
 
 ## 1. Status Terkini
-- **Milestone Aktif:** `v0.2` (Jalur A — `v0.2a`, `v0.2b`, `v0.2c` selesai penuh: Upgrade Permanen, Senjata Melee `BloodScythe` + VFX, dan Sanctum Shop berkategori; siap lanjut `v0.3` Game Feel / Juice).
+- **Milestone Aktif:** `v0.3` (Jalur C — Game Feel / Juice selesai: Hit Flash, Floating Damage/Heal Numbers, Trauma Camera Shake, Damage Vignette, EnemyDeath Burst, dan Plug-and-Play SFX; siap lanjut `v0.4` Aset Low-Poly Dark Gothic Blender & Pencahayaan Studio).
 - **Workflow:** Solo dev (vibe coding). Planner di chat, eksekutor kode di AGY CLI, sinkronisasi via Rojo (`default.project.json` dengan `$ignoreUnknownInstances: true`), aset 3D/map di Roblox Studio + Blender Portable.
 - **Konsep Game:** Dark Gothic Arcane Arena Wave Roguelite (kiting, Dash, 5 Wave, pilih 1 dari 3 kartu buff tiap wave, mata uang permanen `SoulShards`).
 
@@ -11,10 +11,10 @@
   - [x] `v0.2a`: Sistem upgrade permanen (`SoulShards`), penyimpanan unlock/equip senjata di DataStore, dan UI Sanctum Shop (khusus `LOBBY_WAIT`).
   - [x] `v0.2b`: Senjata melee pertama **Blood Scythe** (`attackType = "MeleeArc"`, Cone/Arc check di Server, sinergi 6 buff + VFX tebasan sabit merah `"MeleeSlash"`).
   - [x] `v0.2c`: Refactor UI `Sanctum Shop` menjadi panel persegi panjang dengan menu kategori (Permanent Upgrade, Senjata, dan slot siap ekspansi untuk Skin Senjata).
-- [ ] **v0.3 (Jalur C):** Game feel / Juice (hit flash, floating damage numbers, screen shake ringan, SFX tembak/tebas/dash/kill).
+- [x] **v0.3 (Jalur C — Selesai):** Game feel / Juice (`SoundConfig.luau` plug-and-play SFX, Hit Flash `Highlight`, Floating Damage & Heal Numbers berwarna per tipe, Trauma Camera Shake, Player Damage Vignette, & EnemyDeath Burst di `JuiceClient.client.luau`).
 - [ ] **v0.4 (Jalur B):** Ganti greybox dengan aset low-poly Dark Gothic dari Blender (`.glb`) + atmosfer pencahayaan malam & kabut di Studio.
 
-## 3. Arsitektur File & API Publik Saat Ini (`v0.2`)
+## 3. Arsitektur File & API Publik Saat Ini (`v0.3`)
 
 ### `src/shared/` (`ReplicatedStorage.Shared`)
 - `WeaponConfig.luau`: Tipe `AttackType ("Projectile" | "MeleeArc")`, `WeaponDef` (`unlockCost`, `description`, `arcAngle?`), `WeaponList`, `Weapons`. Berisi `RunicLantern` (`unlockCost = 0`) & `BloodScythe` (`MeleeArc`, `unlockCost = 80`, `damage = 28`, `range = 14`, `arcAngle = 110`).
@@ -22,6 +22,7 @@
 - `EnemyConfig.luau`: Data `HollowThrall` (45 HP, speed 9, 5 shards) & `AshWraith` (25 HP, speed 17, 10 shards).
 - `WaveConfig.luau`: Progresi Wave 1–5 (`TotalWaves = 5`, bonus clear Wave 5 = +50 shards).
 - `BuffConfig.luau`: 6 kartu buff (`ChainSigil`, `CrimsonNova`, `TwinCast`, `PhantomStep`, `SoulSiphon`, `FrenzyChant`).
+- `SoundConfig.luau`: 11 slot SFX plug-and-play berstatus `table.freeze` (`ProjectileCast`, `MeleeSlash`, `Hit`, `EnemyDeath`, `CrimsonNova`, `ChainSigil`, `Dash`, `Heal`, `PlayerHit`, `BuffSelect`, `ShopBuy`) dengan `id = ""` aman + helper `Get`.
 - `Remotes.luau`: 11 `RemoteEvent` di `ReplicatedStorage.Remotes` (`StartRun`, `RequestDash`, `SelectBuff`, `OfferBuffs`, `WaveStateChanged`, `RunEnded`, `VfxEvent`, `RequestBuyUpgrade`, `RequestUnlockWeapon`, `RequestEquipWeapon`, `ProfileUpdated`).
 
 ### `src/server/` (`ServerScriptService.Server`)
@@ -37,6 +38,7 @@
 - `HUDClient.client.luau`: `AshboundHUD` tema Dark Gothic (`#141218`, `#C9A45C`, `#A8242B`, `#F2EDE4`).
 - `BuffUIClient.client.luau`: `AshboundBuffUI` popup 3 kartu buff + countdown 15 detik.
 - `ShopUIClient.client.luau`: `AshboundShopUI` tombol `SANCTUM SHOP` kanan bawah (khusus `LOBBY_WAIT`) + panel modal persegi panjang terpusat (`0.68 x 0.65`, `MinSize 520x360`, `MaxSize 860x540`) dengan layout 2 kolom: sidebar kategori (`Permanent Upgrade`, `Senjata`, `Skins` Coming Soon) berbasis tabel konfigurasi tab + konten kanan `ScrollingFrame`, sinkron `ProfileUpdated` tanpa reset tab aktif, dan debounce klik.
+- `JuiceClient.client.luau`: `AshboundJuiceUI` + sistem umpan balik client-side (`SHAKE_ENABLED`, `FLASH_ENABLED`, `SFX_ENABLED`): Enemy Hit Flash (`Highlight` reuse), Floating Damage/Heal Numbers (`Projectile`/`Melee`/`Chain`/`Nova`/`Fire`/`Heal`), Trauma Camera Shake via `Humanoid.CameraOffset`, Player Damage Vignette, EnemyDeath Shard Burst, dan Plug-and-Play Audio via `SoundConfig`.
 
 ## 4. Kontrak Hierarki Roblox Studio
 - `Workspace.Arena.lantai-kotak` (Part, Anchored)

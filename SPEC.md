@@ -28,6 +28,7 @@ AGY CLI DILARANG membuat fitur berikut sebelum v0.1 stabil dan lulus playtest:
   - `EnemyConfig.luau` — Data 2 tipe musuh (`HollowThrall`, `AshWraith`).
   - `WaveConfig.luau` — Daftar 5 wave (komposisi musuh & interval spawn).
   - `BuffConfig.luau` — Daftar 6 kartu *Arcane Boons*.
+  - `SoundConfig.luau` — Daftar slot SFX plug-and-play (`SoundDef` dengan `id`, `volume`, `pitchMin`, `pitchMax`) + helper `Get`.
   - `Remotes.luau` — Pembuat & pengakses terpusat `RemoteEvent` di `ReplicatedStorage.Remotes` (termasuk remote toko & sinkronisasi profil `v0.2a`).
 - `src/server/` -> `ServerScriptService.Server`
   - `ServerMain.server.luau` — Entry point server tunggal yang menginisialisasi `Remotes` dan seluruh modul server.
@@ -41,6 +42,7 @@ AGY CLI DILARANG membuat fitur berikut sebelum v0.1 stabil dan lulus playtest:
   - `HUDClient.client.luau` — Tampilan HP, Wave saat ini, sisa musuh, SoulShards, dan tombol `Start Run`.
   - `BuffUIClient.client.luau` — Popup pilih 1 dari 3 kartu buff acak setelah wave selesai.
   - `ShopUIClient.client.luau` — UI `SANCTUM SHOP` (khusus `LOBBY_WAIT`) untuk beli upgrade permanen serta unlock/equip senjata.
+  - `JuiceClient.client.luau` — Pengelola Game Feel / Juice (Hit Flash `Highlight`, Floating Damage/Heal Numbers, Trauma Camera Shake, Damage Vignette, EnemyDeath Burst, dan Plug-and-Play SFX).
 
 ### Kontrak Hierarki di Roblox Studio (Greybox v0.1)
 Kode Server mengacu pada nama objek berikut di Studio:
@@ -87,3 +89,4 @@ Kode Server mengacu pada nama objek berikut di Studio:
 - **Fase 4:** Buat `RoundManager.luau` + `HUDClient.client.luau` + `BuffUIClient.client.luau` (uji siklus penuh 5 wave & 6 kartu buff).
 - **v0.2a:** Tambah `UpgradeConfig.luau`, data `BloodScythe` di `WeaponConfig.luau`, perluas profil & transaksi di `PlayerData.luau`, integrasi bonus permanen & transaksi lobi di `RoundManager.luau` & `CombatServer.luau`, serta `ShopUIClient.client.luau`.
 - **v0.2b:** Implementasi cabang `"MeleeArc"` untuk `BloodScythe` di `CombatServer.luau` (server-authoritative cone/arc check + sinergi 6 buff termasuk follow-up slash `TwinCast` dan 1x pantulan `ChainSigil`) + VFX `"MeleeSlash"` di `VfxClient.client.luau`.
+- **v0.3:** Tambah `SoundConfig.luau`, perluas payload VFX (`Hit` dengan `damage/enemyModel/damageTag`, `Heal`, `EnemyDeath`), dan buat `JuiceClient.client.luau` (Hit Flash, Floating Numbers, Trauma Camera Shake, Damage Vignette, EnemyDeath Burst, & Plug-and-Play SFX).

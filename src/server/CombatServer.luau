@@ -224,6 +224,7 @@ local function triggerChainSigil(
 		hitSet[nextEnemy] = true
 		local nextPos = nextRoot.Position
 		damageEnemy(nextEnemy, bounceDamage, owner)
+		Remotes.VfxEvent:FireAllClients("Hit", nextPos, math.max(1, math.round(bounceDamage)), nextEnemy, "Chain")
 		Remotes.VfxEvent:FireAllClients("ChainSigil", currentPos, nextPos)
 		currentPos = nextPos
 	end
@@ -291,7 +292,7 @@ local function executeMeleeSlash(
 		if inArc then
 			hitEnemies[enemyModel] = true
 			damageEnemy(enemyModel, slashDamage, player)
-			Remotes.VfxEvent:FireAllClients("Hit", enemyPos)
+			Remotes.VfxEvent:FireAllClients("Hit", enemyPos, math.max(1, math.round(slashDamage)), enemyModel, "Melee")
 
 			if flatDist < primaryHitDist then
 				primaryHitDist = flatDist
@@ -453,7 +454,14 @@ local function stepProjectiles(dt: number)
 			local effectPos = if enemyRoot and enemyRoot:IsA("BasePart") then enemyRoot.Position else hitPos
 
 			damageEnemy(hitEnemy, proj.damage, proj.owner)
-			Remotes.VfxEvent:FireAllClients("Hit", effectPos, proj.id)
+			Remotes.VfxEvent:FireAllClients(
+				"Hit",
+				effectPos,
+				math.max(1, math.round(proj.damage)),
+				hitEnemy,
+				"Projectile",
+				proj.id
+			)
 
 			local ownerState = playerStates[proj.owner]
 			if ownerState and proj.owner.Parent then
@@ -501,6 +509,13 @@ local function stepFireZones(now: number)
 				)
 				if flatDelta.Magnitude <= zone.radius then
 					damageEnemy(enemyModel, zone.damagePerTick, zone.owner)
+					Remotes.VfxEvent:FireAllClients(
+						"Hit",
+						rootPart.Position,
+						math.max(1, math.round(zone.damagePerTick)),
+						enemyModel,
+						"Fire"
+					)
 				end
 			end
 		end
@@ -558,6 +573,11 @@ local function stepAutoCast(now: number)
 end
 
 local function handleEnemyDied(enemyModel: Model, enemyDef: EnemyConfig.EnemyDef, killerPlayer: Player?)
+	local primaryPart = enemyModel.PrimaryPart
+	local deathPos = if primaryPart then primaryPart.Position else enemyModel:GetPivot().Position
+
+	Remotes.VfxEvent:FireAllClients("EnemyDeath", deathPos, enemyDef.placeholderColor)
+
 	if killerPlayer and killerPlayer.Parent then
 		PlayerData.AddShards(killerPlayer, enemyDef.rewardShards)
 
@@ -573,10 +593,15 @@ local function handleEnemyDied(enemyModel: Model, enemyDef: EnemyConfig.EnemyDef
 				local healAmount = if siphonDef then (siphonDef.params.healAmount or 15) else 15
 
 				if killsRequired > 0 and (state.killCount % killsRequired) == 0 then
-					local humanoid = getLivingCharacterParts(killerPlayer)
+					local humanoid, killerRoot = getLivingCharacterParts(killerPlayer)
 					if humanoid then
 						local totalHeal = healAmount * siphonStacks
-						humanoid.Health = math.min(humanoid.MaxHealth, humanoid.Health + totalHeal)
+						local beforeHp = humanoid.Health
+						humanoid.Health = math.min(humanoid.MaxHealth, beforeHp + totalHeal)
+						local actualHeal = math.round(humanoid.Health - beforeHp)
+						if actualHeal > 0 and killerRoot then
+							Remotes.VfxEvent:FireClient(killerPlayer, "Heal", killerRoot.Position, actualHeal)
+						end
 					end
 				end
 			end
@@ -587,9 +612,6 @@ local function handleEnemyDied(enemyModel: Model, enemyDef: EnemyConfig.EnemyDef
 				local novaDef = BuffConfig.Get("CrimsonNova")
 				local novaDamage = (if novaDef then (novaDef.params.damage or 18) else 18) * novaStacks
 				local novaRadius = if novaDef then (novaDef.params.radius or 10) else 10
-
-				local primaryPart = enemyModel.PrimaryPart
-				local deathPos = if primaryPart then primaryPart.Position else enemyModel:GetPivot().Position
 
 				for _, otherEnemy in EnemySpawner.GetActiveEnemies() do
 					if otherEnemy == enemyModel then
@@ -603,6 +625,13 @@ local function handleEnemyDied(enemyModel: Model, enemyDef: EnemyConfig.EnemyDef
 
 					if (otherRoot.Position - deathPos).Magnitude <= novaRadius then
 						damageEnemy(otherEnemy, novaDamage, killerPlayer)
+						Remotes.VfxEvent:FireAllClients(
+							"Hit",
+							otherRoot.Position,
+							math.max(1, math.round(novaDamage)),
+							otherEnemy,
+							"Nova"
+						)
 					end
 				end
 
