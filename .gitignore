@@ -1,0 +1,10 @@
+# Project place file
+/ashbound-sanctum.rbxlx
+
+# Roblox Studio lock files
+/*.rbxl
+/*.rbxlx
+/*.rbxl.lock
+/*.rbxlx.lock
+
+sourcemap.json
