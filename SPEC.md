@@ -29,10 +29,11 @@ AGY CLI DILARANG membuat fitur berikut sebelum v0.1 stabil dan lulus playtest:
   - `BuffConfig.luau` — Daftar 6 kartu *Arcane Boons*.
   - `Remotes.luau` — Pembuat & pengakses terpusat `RemoteEvent` di `ReplicatedStorage.Remotes`.
 - `src/server/` -> `ServerScriptService.Server`
-  - `PlayerData.server.luau` — `leaderstats` (`SoulShards`) + `DataStoreService` (wajib ada `pcall` fallback aman jika API Studio mati).
-  - `CombatServer.server.luau` — Auto-cast proyektil senjata, validasi cooldown Dash, perhitungan damage & efek buff aktif.
-  - `EnemySpawner.server.luau` — Spawner musuh dari titik spawn + AI kejar sederhana menuju pemain terdekat.
-  - `RoundManager.server.luau` — State machine ronde (`LOBBY_WAIT` -> `WAVE_ACTIVE` -> `BUFF_SELECT` -> `GAME_OVER` / `VICTORY`).
+  - `ServerMain.server.luau` — Entry point server tunggal yang menginisialisasi `Remotes` dan seluruh modul server.
+  - `PlayerData.luau` — ModuleScript `leaderstats` (`SoulShards`) + `DataStoreService` (wajib ada `pcall` fallback aman jika API Studio mati).
+  - `EnemySpawner.luau` — ModuleScript spawner musuh dari titik spawn + AI kejar sederhana & contact damage menuju pemain terdekat.
+  - `CombatServer.luau` — ModuleScript auto-cast proyektil senjata, validasi cooldown Dash, perhitungan damage & efek buff aktif.
+  - `RoundManager.luau` — ModuleScript state machine ronde (`LOBBY_WAIT` -> `WAVE_ACTIVE` -> `BUFF_SELECT` -> `GAME_OVER` / `VICTORY`).
 - `src/client/` -> `StarterPlayer.StarterPlayerScripts.Client`
   - `MovementClient.client.luau` — Input tombol Dash (`LeftShift` atau `Q`) + efek visual dash lokal.
   - `HUDClient.client.luau` — Tampilan HP, Wave saat ini, sisa musuh, SoulShards, dan tombol `Start Run`.
@@ -78,6 +79,6 @@ Kode Server mengacu pada nama objek berikut di Studio:
 
 ## 6. Urutan Implementasi Bertahap
 - **Fase 1:** Buat seluruh modul di `src/shared/` (`WeaponConfig`, `EnemyConfig`, `WaveConfig`, `BuffConfig`, `Remotes`).
-- **Fase 2:** Buat `PlayerData.server.luau` + `EnemySpawner.server.luau` (uji spawn musuh & AI kejar).
-- **Fase 3:** Buat `CombatServer.server.luau` + `MovementClient.client.luau` (uji auto-cast proyektil, kill musuh, dan Dash).
-- **Fase 4:** Buat `RoundManager.server.luau` + `HUDClient.client.luau` + `BuffUIClient.client.luau` (uji siklus penuh 5 wave & 6 kartu buff).
+- **Fase 2:** Buat `PlayerData.luau` + `EnemySpawner.luau` + `ServerMain.server.luau` (uji spawn musuh & AI kejar).
+- **Fase 3:** Buat `CombatServer.luau` + `MovementClient.client.luau` (uji auto-cast proyektil, kill musuh, dan Dash).
+- **Fase 4:** Buat `RoundManager.luau` + `HUDClient.client.luau` + `BuffUIClient.client.luau` (uji siklus penuh 5 wave & 6 kartu buff).
