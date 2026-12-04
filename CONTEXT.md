@@ -1,20 +1,20 @@
 # CONTEXT.md — Ashbound Sanctum (Project Handoff & State)
 
 ## 1. Status Terkini
-- **Milestone Aktif:** `v0.2b` (Sistem Upgrade Permanen, Sanctum Shop, dan senjata melee `BloodScythe` `MeleeArc` + VFX tebasan selesai; siap lanjut `v0.2c` untuk refactor layout Sanctum Shop).
+- **Milestone Aktif:** `v0.2` (Jalur A — `v0.2a`, `v0.2b`, `v0.2c` selesai penuh: Upgrade Permanen, Senjata Melee `BloodScythe` + VFX, dan Sanctum Shop berkategori; siap lanjut `v0.3` Game Feel / Juice).
 - **Workflow:** Solo dev (vibe coding). Planner di chat, eksekutor kode di AGY CLI, sinkronisasi via Rojo (`default.project.json` dengan `$ignoreUnknownInstances: true`), aset 3D/map di Roblox Studio + Blender Portable.
 - **Konsep Game:** Dark Gothic Arcane Arena Wave Roguelite (kiting, Dash, 5 Wave, pilih 1 dari 3 kartu buff tiap wave, mata uang permanen `SoulShards`).
 
 ## 2. Roadmap Pengembangan
 - [x] **v0.1 (MVP):** Core loop 5 wave, auto-cast `RunicLantern`, 2 musuh greybox, 6 kartu buff, Dash, HUD & Buff UI.
-- [ ] **v0.2 (Jalur A — Sedang Dikerjakan):**
+- [x] **v0.2 (Jalur A — Selesai):**
   - [x] `v0.2a`: Sistem upgrade permanen (`SoulShards`), penyimpanan unlock/equip senjata di DataStore, dan UI Sanctum Shop (khusus `LOBBY_WAIT`).
   - [x] `v0.2b`: Senjata melee pertama **Blood Scythe** (`attackType = "MeleeArc"`, Cone/Arc check di Server, sinergi 6 buff + VFX tebasan sabit merah `"MeleeSlash"`).
-  - [ ] `v0.2c`: Refactor UI `Sanctum Shop` menjadi panel persegi panjang dengan menu kategori (Permanent Upgrade, Senjata, dan slot siap ekspansi untuk Skin Senjata).
+  - [x] `v0.2c`: Refactor UI `Sanctum Shop` menjadi panel persegi panjang dengan menu kategori (Permanent Upgrade, Senjata, dan slot siap ekspansi untuk Skin Senjata).
 - [ ] **v0.3 (Jalur C):** Game feel / Juice (hit flash, floating damage numbers, screen shake ringan, SFX tembak/tebas/dash/kill).
 - [ ] **v0.4 (Jalur B):** Ganti greybox dengan aset low-poly Dark Gothic dari Blender (`.glb`) + atmosfer pencahayaan malam & kabut di Studio.
 
-## 3. Arsitektur File & API Publik Saat Ini (`v0.2b`)
+## 3. Arsitektur File & API Publik Saat Ini (`v0.2`)
 
 ### `src/shared/` (`ReplicatedStorage.Shared`)
 - `WeaponConfig.luau`: Tipe `AttackType ("Projectile" | "MeleeArc")`, `WeaponDef` (`unlockCost`, `description`, `arcAngle?`), `WeaponList`, `Weapons`. Berisi `RunicLantern` (`unlockCost = 0`) & `BloodScythe` (`MeleeArc`, `unlockCost = 80`, `damage = 28`, `range = 14`, `arcAngle = 110`).
@@ -36,7 +36,7 @@
 - `VfxClient.client.luau`: Efek lokal di `Workspace.ClientVfx` (`Projectile`, `Hit`, `ChainSigil`, `CrimsonNova`, `Dash`, `FireZone`, `MeleeSlash` sabit merah darah `#C81E2B` berpinggiran ungu gelap yang menyapu busur selama 0.16s).
 - `HUDClient.client.luau`: `AshboundHUD` tema Dark Gothic (`#141218`, `#C9A45C`, `#A8242B`, `#F2EDE4`).
 - `BuffUIClient.client.luau`: `AshboundBuffUI` popup 3 kartu buff + countdown 15 detik.
-- `ShopUIClient.client.luau`: `AshboundShopUI` tombol `SANCTUM SHOP` kanan bawah (khusus `LOBBY_WAIT`) + modal Upgrades & Arsenal sinkron dengan `ProfileUpdated`.
+- `ShopUIClient.client.luau`: `AshboundShopUI` tombol `SANCTUM SHOP` kanan bawah (khusus `LOBBY_WAIT`) + panel modal persegi panjang terpusat (`0.68 x 0.65`, `MinSize 520x360`, `MaxSize 860x540`) dengan layout 2 kolom: sidebar kategori (`Permanent Upgrade`, `Senjata`, `Skins` Coming Soon) berbasis tabel konfigurasi tab + konten kanan `ScrollingFrame`, sinkron `ProfileUpdated` tanpa reset tab aktif, dan debounce klik.
 
 ## 4. Kontrak Hierarki Roblox Studio
 - `Workspace.Arena.lantai-kotak` (Part, Anchored)
