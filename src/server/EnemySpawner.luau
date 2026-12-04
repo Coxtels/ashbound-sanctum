@@ -25,7 +25,7 @@ type LivingTarget = {
 	rootPart: BasePart,
 }
 
-local AI_TICK_INTERVAL = 0.2
+local AI_TICK_INTERVAL = 0.05
 local CONTACT_DAMAGE_RANGE = 4.5
 local DEATH_CLEANUP_DELAY = 0.4
 local ENEMY_COLLISION_GROUP = "Enemies"
@@ -204,11 +204,13 @@ local function createPlaceholderEnemy(enemyDef: EnemyConfig.EnemyDef): (Model, H
 	rootPart.BottomSurface = Enum.SurfaceType.Smooth
 	rootPart.Anchored = false
 	rootPart.CanCollide = true
+	rootPart.CustomPhysicalProperties = PhysicalProperties.new(0.7, 0.05, 0, 1, 1)
 	rootPart.Parent = model
 
 	local humanoid = Instance.new("Humanoid")
 	humanoid.RigType = Enum.HumanoidRigType.R15
-	humanoid.HipHeight = 0
+	humanoid.HipHeight = 0.25
+	humanoid.AutoRotate = false
 	configureHumanoid(humanoid, enemyDef)
 	humanoid.Parent = model
 
@@ -292,6 +294,7 @@ local function stepAI()
 		end
 
 		if #targets == 0 then
+			record.humanoid:Move(Vector3.zero, false)
 			continue
 		end
 
@@ -308,7 +311,12 @@ local function stepAI()
 		end
 
 		if nearestTarget then
-			record.humanoid:MoveTo(nearestTarget.rootPart.Position)
+			local flatDir = (nearestTarget.rootPart.Position - enemyPos) * Vector3.new(1, 0, 1)
+			if flatDir.Magnitude > 0.1 then
+				record.humanoid:Move(flatDir.Unit, false)
+			else
+				record.humanoid:Move(Vector3.zero, false)
+			end
 
 			if nearestDistance <= CONTACT_DAMAGE_RANGE then
 				if (now - record.lastAttackTime) >= record.enemyDef.attackCooldown then

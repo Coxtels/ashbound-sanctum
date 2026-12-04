@@ -33,7 +33,7 @@ AGY CLI DILARANG membuat fitur berikut sebelum v0.1 stabil dan lulus playtest:
   - `PlayerData.luau` — ModuleScript `leaderstats` (`SoulShards`) + `DataStoreService` (wajib ada `pcall` fallback aman jika API Studio mati).
   - `EnemySpawner.luau` — ModuleScript spawner musuh dari titik spawn + AI kejar sederhana & contact damage menuju pemain terdekat.
   - `CombatServer.luau` — ModuleScript auto-cast proyektil senjata, validasi cooldown Dash, perhitungan damage & efek buff aktif.
-  - `RoundManager.luau` — ModuleScript state machine ronde (`LOBBY_WAIT` -> `WAVE_ACTIVE` -> `BUFF_SELECT` -> `GAME_OVER` / `VICTORY`).
+  - `RoundManager.luau` — ModuleScript state machine ronde (`LOBBY_WAIT` -> `WAVE_ACTIVE` -> `BUFF_SELECT` -> `ROUND_END` / `VICTORY` / `GAME_OVER`).
 - `src/client/` -> `StarterPlayer.StarterPlayerScripts.Client`
   - `MovementClient.client.luau` — Input tombol Dash (`LeftShift` atau `Q`) + dorongan dash lokal setelah konfirmasi server.
   - `VfxClient.client.luau` — Renderer VFX client-side untuk `VfxEvent` (`Projectile`, `Hit`, `ChainSigil`, `CrimsonNova`, `Dash`, `FireZone`).
