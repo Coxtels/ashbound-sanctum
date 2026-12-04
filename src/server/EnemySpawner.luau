@@ -106,11 +106,16 @@ local function getSpawnPoints(): { BasePart }
 	return parts
 end
 
-local function attachHealthBillboard(rootPart: BasePart, humanoid: Humanoid, enemyDef: EnemyConfig.EnemyDef): RBXScriptConnection
+local function attachHealthBillboard(
+	rootPart: BasePart,
+	humanoid: Humanoid,
+	enemyDef: EnemyConfig.EnemyDef,
+	heightOffset: number
+): RBXScriptConnection
 	local billboard = Instance.new("BillboardGui")
 	billboard.Name = "EnemyStatusGui"
 	billboard.Size = UDim2.fromOffset(140, 42)
-	billboard.StudsOffset = Vector3.new(0, (rootPart.Size.Y * 0.5) + 1.8, 0)
+	billboard.StudsOffset = Vector3.new(0, heightOffset, 0)
 	billboard.AlwaysOnTop = true
 	billboard.MaxDistance = 80
 	billboard.Adornee = rootPart
@@ -180,6 +185,7 @@ local function configureHumanoid(humanoid: Humanoid, enemyDef: EnemyConfig.Enemy
 	humanoid.MaxHealth = enemyDef.maxHealth
 	humanoid.Health = enemyDef.maxHealth
 	humanoid.WalkSpeed = enemyDef.walkSpeed
+	humanoid.AutoRotate = false
 	humanoid.RequiresNeck = false
 	humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
 	humanoid.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
@@ -189,7 +195,125 @@ local function configureHumanoid(humanoid: Humanoid, enemyDef: EnemyConfig.Enemy
 	humanoid:SetStateEnabled(Enum.HumanoidStateType.Physics, false)
 end
 
-local function createPlaceholderEnemy(enemyDef: EnemyConfig.EnemyDef): (Model, Humanoid, BasePart)
+local function computeWorldBounds(model: Model): (Vector3, number, number, number, number, number)
+	local bboxCF, bboxSize = model:GetBoundingBox()
+	local half = bboxSize * 0.5
+
+	local minX, maxX = math.huge, -math.huge
+	local minY, maxY = math.huge, -math.huge
+	local minZ, maxZ = math.huge, -math.huge
+
+	for _, sx in { -1, 1 } do
+		for _, sy in { -1, 1 } do
+			for _, sz in { -1, 1 } do
+				local corner = bboxCF:PointToWorldSpace(Vector3.new(half.X * sx, half.Y * sy, half.Z * sz))
+				if corner.X < minX then minX = corner.X end
+				if corner.X > maxX then maxX = corner.X end
+				if corner.Y < minY then minY = corner.Y end
+				if corner.Y > maxY then maxY = corner.Y end
+				if corner.Z < minZ then minZ = corner.Z end
+				if corner.Z > maxZ then maxZ = corner.Z end
+			end
+		end
+	end
+
+	local center = Vector3.new((minX + maxX) * 0.5, (minY + maxY) * 0.5, (minZ + maxZ) * 0.5)
+	local widthX = math.max(1.5, maxX - minX)
+	local heightY = math.max(2.0, maxY - minY)
+	local depthZ = math.max(1.5, maxZ - minZ)
+	return center, widthX, heightY, depthZ, minY, maxY
+end
+
+local function prepareTemplateModel(template: Instance, enemyDef: EnemyConfig.EnemyDef): (Model?, Humanoid?, BasePart?, number, number)
+	local clone: Model
+	if template:IsA("Model") then
+		clone = template:Clone()
+	elseif template:IsA("BasePart") then
+		clone = Instance.new("Model")
+		clone.Name = enemyDef.id
+		local partClone = template:Clone()
+		partClone.Parent = clone
+	else
+		return nil, nil, nil, 0, 0
+	end
+
+	clone.Name = enemyDef.id
+
+	local visualParts: { BasePart } = {}
+	for _, descendant in clone:GetDescendants() do
+		if descendant:IsA("BasePart") then
+			table.insert(visualParts, descendant)
+		end
+	end
+
+	if #visualParts == 0 then
+		warn(`[EnemySpawner] Template "{enemyDef.id}" tidak memiliki BasePart/MeshPart; menggunakan placeholder.`)
+		clone:Destroy()
+		return nil, nil, nil, 0, 0
+	end
+
+	local center, widthX, heightY, depthZ, minY, maxY = computeWorldBounds(clone)
+
+	local existingRoot = clone:FindFirstChild("HumanoidRootPart")
+	local rootPart: BasePart
+
+	if existingRoot and existingRoot:IsA("BasePart") then
+		rootPart = existingRoot
+		rootPart.Anchored = false
+		rootPart.CanCollide = true
+		rootPart.CustomPhysicalProperties = PhysicalProperties.new(0.7, 0.05, 0, 1, 1)
+	else
+		-- Auto-rig untuk model .glb multi-mesh tanpa HumanoidRootPart
+		local generatedRoot = Instance.new("Part")
+		generatedRoot.Name = "HumanoidRootPart"
+		generatedRoot.Size = Vector3.new(
+			math.clamp(widthX * 0.75, 1.8, 5.0),
+			heightY,
+			math.clamp(depthZ * 0.75, 1.8, 5.0)
+		)
+		generatedRoot.CFrame = CFrame.new(center)
+		generatedRoot.Transparency = 1
+		generatedRoot.Anchored = false
+		generatedRoot.CanCollide = true
+		generatedRoot.CustomPhysicalProperties = PhysicalProperties.new(0.7, 0.05, 0, 1, 1)
+		generatedRoot.Parent = clone
+		rootPart = generatedRoot
+
+		for _, part in visualParts do
+			part.Anchored = false
+			part.CanCollide = false
+			part.Massless = true
+
+			local weld = Instance.new("WeldConstraint")
+			weld.Name = "AutoRootWeld"
+			weld.Part0 = rootPart
+			weld.Part1 = part
+			weld.Parent = part
+		end
+	end
+
+	clone.PrimaryPart = rootPart
+
+	local existingHumanoid = clone:FindFirstChildOfClass("Humanoid")
+	local humanoid: Humanoid
+	if existingHumanoid then
+		humanoid = existingHumanoid
+	else
+		humanoid = Instance.new("Humanoid")
+		humanoid.RigType = Enum.HumanoidRigType.R15
+		humanoid.HipHeight = 0.25
+		humanoid.Parent = clone
+	end
+
+	configureHumanoid(humanoid, enemyDef)
+
+	local bottomOffset = math.max(rootPart.Size.Y * 0.5, rootPart.Position.Y - minY)
+	local topOffset = math.max(rootPart.Size.Y * 0.5, maxY - rootPart.Position.Y)
+
+	return clone, humanoid, rootPart, bottomOffset, topOffset
+end
+
+local function createPlaceholderEnemy(enemyDef: EnemyConfig.EnemyDef): (Model, Humanoid, BasePart, number, number)
 	local model = Instance.new("Model")
 	model.Name = enemyDef.id
 
@@ -210,36 +334,29 @@ local function createPlaceholderEnemy(enemyDef: EnemyConfig.EnemyDef): (Model, H
 	local humanoid = Instance.new("Humanoid")
 	humanoid.RigType = Enum.HumanoidRigType.R15
 	humanoid.HipHeight = 0.25
-	humanoid.AutoRotate = false
 	configureHumanoid(humanoid, enemyDef)
 	humanoid.Parent = model
 
 	model.PrimaryPart = rootPart
 
-	return model, humanoid, rootPart
+	local halfHeight = size.Y * 0.5
+	return model, humanoid, rootPart, halfHeight, halfHeight
 end
 
-local function createEnemyFromTemplateOrPlaceholder(enemyDef: EnemyConfig.EnemyDef): (Model, Humanoid, BasePart, boolean)
+local function createEnemyFromTemplateOrPlaceholder(enemyDef: EnemyConfig.EnemyDef): (Model, Humanoid, BasePart, boolean, number, number)
 	local templatesFolder = ServerStorage:FindFirstChild("EnemyTemplates")
 	if templatesFolder then
 		local template = templatesFolder:FindFirstChild(enemyDef.id)
-		if template and template:IsA("Model") then
-			local clone = template:Clone()
-			local humanoid = clone:FindFirstChildOfClass("Humanoid")
-			local rootPart = clone:FindFirstChild("HumanoidRootPart")
-			if rootPart and rootPart:IsA("BasePart") and humanoid then
-				clone.PrimaryPart = rootPart
-				configureHumanoid(humanoid, enemyDef)
-				return clone, humanoid, rootPart, true
-			else
-				warn(`[EnemySpawner] Template "{enemyDef.id}" tidak memiliki Humanoid atau HumanoidRootPart valid; menggunakan placeholder.`)
-				clone:Destroy()
+		if template then
+			local model, humanoid, rootPart, bottomOffset, topOffset = prepareTemplateModel(template, enemyDef)
+			if model and humanoid and rootPart then
+				return model, humanoid, rootPart, true, bottomOffset, topOffset
 			end
 		end
 	end
 
-	local model, humanoid, rootPart = createPlaceholderEnemy(enemyDef)
-	return model, humanoid, rootPart, false
+	local model, humanoid, rootPart, bottomOffset, topOffset = createPlaceholderEnemy(enemyDef)
+	return model, humanoid, rootPart, false, bottomOffset, topOffset
 end
 
 local function disconnectRecord(record: ActiveEnemyRecord)
@@ -373,7 +490,7 @@ function EnemySpawner.SpawnEnemy(enemyId: string): Model?
 		return nil
 	end
 
-	local model, humanoid, rootPart, isFromTemplate = createEnemyFromTemplateOrPlaceholder(enemyDef)
+	local model, humanoid, rootPart, isFromTemplate, bottomOffset, topOffset = createEnemyFromTemplateOrPlaceholder(enemyDef)
 
 	applyEnemyCollisionGroup(model)
 
@@ -381,7 +498,7 @@ function EnemySpawner.SpawnEnemy(enemyId: string): Model?
 	model:SetAttribute("RewardShards", enemyDef.rewardShards)
 
 	local spawnPart = spawnPoints[math.random(1, #spawnPoints)]
-	local spawnY = spawnPart.Position.Y + (spawnPart.Size.Y * 0.5) + (rootPart.Size.Y * 0.5) + 0.5
+	local spawnY = spawnPart.Position.Y + (spawnPart.Size.Y * 0.5) + bottomOffset + 0.25
 	model:PivotTo(CFrame.new(spawnPart.Position.X, spawnY, spawnPart.Position.Z))
 
 	model.Parent = activeFolder
@@ -402,7 +519,8 @@ function EnemySpawner.SpawnEnemy(enemyId: string): Model?
 	}
 
 	if not isFromTemplate or not rootPart:FindFirstChild("EnemyStatusGui") then
-		local healthConn = attachHealthBillboard(rootPart, humanoid, enemyDef)
+		local billboardOffset = topOffset + 1.5
+		local healthConn = attachHealthBillboard(rootPart, humanoid, enemyDef, billboardOffset)
 		table.insert(record.connections, healthConn)
 	end
 
