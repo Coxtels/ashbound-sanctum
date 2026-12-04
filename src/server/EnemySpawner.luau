@@ -1,5 +1,6 @@
 --!strict
 
+local PhysicsService = game:GetService("PhysicsService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
@@ -27,6 +28,7 @@ type LivingTarget = {
 local AI_TICK_INTERVAL = 0.2
 local CONTACT_DAMAGE_RANGE = 4.5
 local DEATH_CLEANUP_DELAY = 0.4
+local ENEMY_COLLISION_GROUP = "Enemies"
 
 local PLACEHOLDER_SIZES: { [string]: Vector3 } = {
 	HollowThrall = Vector3.new(3.2, 4.6, 3.2),
@@ -150,6 +152,30 @@ local function attachHealthBillboard(rootPart: BasePart, humanoid: Humanoid, ene
 	end)
 end
 
+local function setupEnemyCollisionGroup()
+	local isRegistered = false
+	for _, group in PhysicsService:GetRegisteredCollisionGroups() do
+		if group.name == ENEMY_COLLISION_GROUP then
+			isRegistered = true
+			break
+		end
+	end
+
+	if not isRegistered then
+		PhysicsService:RegisterCollisionGroup(ENEMY_COLLISION_GROUP)
+	end
+
+	PhysicsService:CollisionGroupSetCollidable(ENEMY_COLLISION_GROUP, ENEMY_COLLISION_GROUP, false)
+end
+
+local function applyEnemyCollisionGroup(model: Model)
+	for _, descendant in model:GetDescendants() do
+		if descendant:IsA("BasePart") then
+			descendant.CollisionGroup = ENEMY_COLLISION_GROUP
+		end
+	end
+end
+
 local function configureHumanoid(humanoid: Humanoid, enemyDef: EnemyConfig.EnemyDef)
 	humanoid.MaxHealth = enemyDef.maxHealth
 	humanoid.Health = enemyDef.maxHealth
@@ -160,6 +186,7 @@ local function configureHumanoid(humanoid: Humanoid, enemyDef: EnemyConfig.Enemy
 	humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
 	humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
 	humanoid:SetStateEnabled(Enum.HumanoidStateType.Climbing, false)
+	humanoid:SetStateEnabled(Enum.HumanoidStateType.Physics, false)
 end
 
 local function createPlaceholderEnemy(enemyDef: EnemyConfig.EnemyDef): (Model, Humanoid, BasePart)
@@ -303,6 +330,12 @@ function EnemySpawner.Init()
 	end
 	isInitialized = true
 
+	-- Daftarkan CollisionGroup "Enemies" agar musuh tidak saling bertabrakan saat berkerumun
+	local ok, err = pcall(setupEnemyCollisionGroup)
+	if not ok then
+		warn(`[EnemySpawner] Gagal menyiapkan CollisionGroup "{ENEMY_COLLISION_GROUP}": {tostring(err)}`)
+	end
+
 	-- Siapkan folder ActiveEnemies dan validasi SpawnPoints lebih awal
 	getOrCreateActiveEnemiesFolder()
 	getSpawnPoints()
@@ -333,6 +366,8 @@ function EnemySpawner.SpawnEnemy(enemyId: string): Model?
 	end
 
 	local model, humanoid, rootPart, isFromTemplate = createEnemyFromTemplateOrPlaceholder(enemyDef)
+
+	applyEnemyCollisionGroup(model)
 
 	model:SetAttribute("EnemyId", enemyDef.id)
 	model:SetAttribute("RewardShards", enemyDef.rewardShards)

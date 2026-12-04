@@ -35,7 +35,8 @@ AGY CLI DILARANG membuat fitur berikut sebelum v0.1 stabil dan lulus playtest:
   - `CombatServer.luau` — ModuleScript auto-cast proyektil senjata, validasi cooldown Dash, perhitungan damage & efek buff aktif.
   - `RoundManager.luau` — ModuleScript state machine ronde (`LOBBY_WAIT` -> `WAVE_ACTIVE` -> `BUFF_SELECT` -> `GAME_OVER` / `VICTORY`).
 - `src/client/` -> `StarterPlayer.StarterPlayerScripts.Client`
-  - `MovementClient.client.luau` — Input tombol Dash (`LeftShift` atau `Q`) + efek visual dash lokal.
+  - `MovementClient.client.luau` — Input tombol Dash (`LeftShift` atau `Q`) + dorongan dash lokal setelah konfirmasi server.
+  - `VfxClient.client.luau` — Renderer VFX client-side untuk `VfxEvent` (`Projectile`, `Hit`, `ChainSigil`, `CrimsonNova`, `Dash`, `FireZone`).
   - `HUDClient.client.luau` — Tampilan HP, Wave saat ini, sisa musuh, SoulShards, dan tombol `Start Run`.
   - `BuffUIClient.client.luau` — Popup pilih 1 dari 3 kartu buff acak setelah wave selesai.
 
@@ -80,5 +81,5 @@ Kode Server mengacu pada nama objek berikut di Studio:
 ## 6. Urutan Implementasi Bertahap
 - **Fase 1:** Buat seluruh modul di `src/shared/` (`WeaponConfig`, `EnemyConfig`, `WaveConfig`, `BuffConfig`, `Remotes`).
 - **Fase 2:** Buat `PlayerData.luau` + `EnemySpawner.luau` + `ServerMain.server.luau` (uji spawn musuh & AI kejar).
-- **Fase 3:** Buat `CombatServer.luau` + `MovementClient.client.luau` (uji auto-cast proyektil, kill musuh, dan Dash).
+- **Fase 3:** Buat `CombatServer.luau` + `MovementClient.client.luau` + `VfxClient.client.luau` (uji auto-cast proyektil, kill musuh, VFX, dan Dash).
 - **Fase 4:** Buat `RoundManager.luau` + `HUDClient.client.luau` + `BuffUIClient.client.luau` (uji siklus penuh 5 wave & 6 kartu buff).
