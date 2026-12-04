@@ -33,11 +33,11 @@ AGY CLI DILARANG membuat fitur berikut sebelum v0.1 stabil dan lulus playtest:
   - `ServerMain.server.luau` — Entry point server tunggal yang menginisialisasi `Remotes` dan seluruh modul server.
   - `PlayerData.luau` — ModuleScript `leaderstats` (`SoulShards`) + `DataStoreService` (wajib ada `pcall` fallback aman jika API Studio mati).
   - `EnemySpawner.luau` — ModuleScript spawner musuh dari titik spawn + AI kejar sederhana & contact damage menuju pemain terdekat.
-  - `CombatServer.luau` — ModuleScript auto-cast proyektil senjata, validasi cooldown Dash, perhitungan damage & efek buff aktif.
+  - `CombatServer.luau` — ModuleScript auto-cast proyektil & tebasan melee (`Projectile` + `MeleeArc`), validasi cooldown Dash, perhitungan damage (termasuk `ArcaneMight`) & sinergi 6 buff aktif.
   - `RoundManager.luau` — ModuleScript state machine ronde (`LOBBY_WAIT` -> `WAVE_ACTIVE` -> `BUFF_SELECT` -> `ROUND_END` / `VICTORY` / `GAME_OVER`).
 - `src/client/` -> `StarterPlayer.StarterPlayerScripts.Client`
   - `MovementClient.client.luau` — Input tombol Dash (`LeftShift` atau `Q`) + dorongan dash lokal setelah konfirmasi server.
-  - `VfxClient.client.luau` — Renderer VFX client-side untuk `VfxEvent` (`Projectile`, `Hit`, `ChainSigil`, `CrimsonNova`, `Dash`, `FireZone`).
+  - `VfxClient.client.luau` — Renderer VFX client-side untuk `VfxEvent` (`Projectile`, `Hit`, `ChainSigil`, `CrimsonNova`, `Dash`, `FireZone`, `MeleeSlash`).
   - `HUDClient.client.luau` — Tampilan HP, Wave saat ini, sisa musuh, SoulShards, dan tombol `Start Run`.
   - `BuffUIClient.client.luau` — Popup pilih 1 dari 3 kartu buff acak setelah wave selesai.
   - `ShopUIClient.client.luau` — UI `SANCTUM SHOP` (khusus `LOBBY_WAIT`) untuk beli upgrade permanen serta unlock/equip senjata.
@@ -86,3 +86,4 @@ Kode Server mengacu pada nama objek berikut di Studio:
 - **Fase 3:** Buat `CombatServer.luau` + `MovementClient.client.luau` + `VfxClient.client.luau` (uji auto-cast proyektil, kill musuh, VFX, dan Dash).
 - **Fase 4:** Buat `RoundManager.luau` + `HUDClient.client.luau` + `BuffUIClient.client.luau` (uji siklus penuh 5 wave & 6 kartu buff).
 - **v0.2a:** Tambah `UpgradeConfig.luau`, data `BloodScythe` di `WeaponConfig.luau`, perluas profil & transaksi di `PlayerData.luau`, integrasi bonus permanen & transaksi lobi di `RoundManager.luau` & `CombatServer.luau`, serta `ShopUIClient.client.luau`.
+- **v0.2b:** Implementasi cabang `"MeleeArc"` untuk `BloodScythe` di `CombatServer.luau` (server-authoritative cone/arc check + sinergi 6 buff termasuk follow-up slash `TwinCast` dan 1x pantulan `ChainSigil`) + VFX `"MeleeSlash"` di `VfxClient.client.luau`.

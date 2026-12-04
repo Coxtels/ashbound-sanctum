@@ -3,6 +3,7 @@
 local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
@@ -261,6 +262,170 @@ local function spawnFireZoneVfx(centerPos: Vector3, radius: number, duration: nu
 	end)
 end
 
+local function spawnMeleeSlashVfx(originPos: Vector3, aimDir: Vector3, range: number, arcAngle: number, sweepDir: number)
+	local flatDir = Vector3.new(aimDir.X, 0, aimDir.Z)
+	local forward = if flatDir.Magnitude > 0.01 then flatDir.Unit else Vector3.new(0, 0, -1)
+	local directionSign = if sweepDir < 0 then -1 else 1
+	local clampedRange = math.max(4, range)
+	local halfRad = math.rad(math.clamp(arcAngle, 20, 320) * 0.5)
+
+	local sweepDuration = 0.16
+	local startAngle = -directionSign * halfRad
+	local endAngle = directionSign * halfRad
+
+	local baseCF = CFrame.lookAt(originPos, originPos + forward)
+	local bladeLength = clampedRange * 0.78
+	local bladeRadiusCenter = clampedRange * 0.56
+	local outerRadius = clampedRange * 0.92
+
+	-- Bilah utama merah darah neon (#C81E2B)
+	local coreBlade = createBaseVfxPart(
+		"BloodScytheCore",
+		Enum.PartType.Block,
+		Vector3.new(0.45, 0.22, bladeLength),
+		Color3.fromRGB(200, 30, 43),
+		0.08
+	)
+
+	-- Pinggiran gelap ungu gothic (#3A102E)
+	local edgeBlade = createBaseVfxPart(
+		"BloodScytheEdge",
+		Enum.PartType.Block,
+		Vector3.new(0.95, 0.14, bladeLength * 1.06),
+		Color3.fromRGB(58, 16, 46),
+		0.25
+	)
+
+	local slashLight = Instance.new("PointLight")
+	slashLight.Color = Color3.fromRGB(200, 30, 43)
+	slashLight.Range = math.clamp(clampedRange + 4, 12, 22)
+	slashLight.Brightness = 2.0
+	slashLight.Parent = coreBlade
+
+	-- Safety net pembersihan
+	Debris:AddItem(coreBlade, sweepDuration + 0.25)
+	Debris:AddItem(edgeBlade, sweepDuration + 0.25)
+
+	local totalTrailSegments = 6
+	local spawnedSegments = 0
+	local segmentChordLength = math.max(1.2, (2 * halfRad * outerRadius) / totalTrailSegments)
+
+	local function spawnArcRibbon(angleRad: number)
+		local segCF = baseCF * CFrame.Angles(0, angleRad, 0) * CFrame.new(0, 0, -outerRadius)
+		-- Putar 90 derajat agar memanjang mengikuti garis lengkung busur sabit
+		local orientedCF = segCF * CFrame.Angles(0, math.rad(90), 0)
+
+		local arcCore = createBaseVfxPart(
+			"BloodScytheArc",
+			Enum.PartType.Block,
+			Vector3.new(1.35, 0.24, segmentChordLength * 1.15),
+			Color3.fromRGB(200, 30, 43),
+			0.18
+		)
+		arcCore.CFrame = orientedCF
+
+		local arcShadow = createBaseVfxPart(
+			"BloodScytheArcShadow",
+			Enum.PartType.Block,
+			Vector3.new(2.2, 0.12, segmentChordLength * 1.25),
+			Color3.fromRGB(48, 12, 38),
+			0.38
+		)
+		arcShadow.CFrame = orientedCF * CFrame.new(0, -0.04, 0)
+
+		local fadeTime = 0.15
+		TweenService:Create(
+			arcCore,
+			TweenInfo.new(fadeTime, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{
+				Size = Vector3.new(0.4, 0.04, segmentChordLength * 1.25),
+				Transparency = 1,
+			}
+		):Play()
+
+		TweenService:Create(
+			arcShadow,
+			TweenInfo.new(fadeTime, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{
+				Size = Vector3.new(0.8, 0.03, segmentChordLength * 1.3),
+				Transparency = 1,
+			}
+		):Play()
+
+		Debris:AddItem(arcCore, fadeTime + 0.05)
+		Debris:AddItem(arcShadow, fadeTime + 0.05)
+	end
+
+	local function updateBladePose(alpha: number)
+		local currentAngle = startAngle + (endAngle - startAngle) * alpha
+		local tilt = CFrame.Angles(0, 0, math.rad(10 * directionSign))
+		local coreCF = baseCF * CFrame.Angles(0, currentAngle, 0) * CFrame.new(0, 0, -bladeRadiusCenter) * tilt
+		coreBlade.CFrame = coreCF
+		edgeBlade.CFrame = baseCF
+			* CFrame.Angles(0, currentAngle - (directionSign * 0.08), 0)
+			* CFrame.new(0, -0.04, -(bladeRadiusCenter * 1.03))
+			* tilt
+	end
+
+	updateBladePose(0)
+	spawnArcRibbon(startAngle)
+	spawnedSegments = 1
+
+	local startTime = os.clock()
+	local renderConn: RBXScriptConnection? = nil
+
+	renderConn = RunService.RenderStepped:Connect(function()
+		local elapsed = os.clock() - startTime
+		local alpha = math.clamp(elapsed / sweepDuration, 0, 1)
+		-- Ease-out cepat agar ayunan sabit terasa tajam
+		local eased = 1 - ((1 - alpha) * (1 - alpha))
+
+		if coreBlade.Parent and edgeBlade.Parent then
+			updateBladePose(eased)
+		end
+
+		local targetSegmentCount = math.min(totalTrailSegments, math.floor(eased * totalTrailSegments) + 1)
+		while spawnedSegments < targetSegmentCount do
+			spawnedSegments += 1
+			local segAlpha = (spawnedSegments - 1) / math.max(1, totalTrailSegments - 1)
+			local segAngle = startAngle + (endAngle - startAngle) * segAlpha
+			spawnArcRibbon(segAngle)
+		end
+
+		if alpha >= 1 then
+			if renderConn then
+				renderConn:Disconnect()
+				renderConn = nil
+			end
+
+			local outDuration = 0.09
+			if coreBlade.Parent then
+				TweenService:Create(
+					coreBlade,
+					TweenInfo.new(outDuration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+					{ Transparency = 1 }
+				):Play()
+			end
+			if edgeBlade.Parent then
+				TweenService:Create(
+					edgeBlade,
+					TweenInfo.new(outDuration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+					{ Transparency = 1 }
+				):Play()
+			end
+
+			task.delay(outDuration + 0.02, function()
+				if coreBlade.Parent then
+					coreBlade:Destroy()
+				end
+				if edgeBlade.Parent then
+					edgeBlade:Destroy()
+				end
+			end)
+		end
+	end)
+end
+
 Remotes.VfxEvent.OnClientEvent:Connect(function(vfxType: unknown, ...: any)
 	if type(vfxType) ~= "string" then
 		return
@@ -308,6 +473,21 @@ Remotes.VfxEvent.OnClientEvent:Connect(function(vfxType: unknown, ...: any)
 		local duration = args[3]
 		if typeof(centerPos) == "Vector3" and type(radius) == "number" and type(duration) == "number" then
 			spawnFireZoneVfx(centerPos, radius, duration)
+		end
+	elseif vfxType == "MeleeSlash" then
+		local originPos = args[1]
+		local aimDir = args[2]
+		local range = args[3]
+		local arcAngle = args[4]
+		local sweepDir = args[5]
+		if
+			typeof(originPos) == "Vector3"
+			and typeof(aimDir) == "Vector3"
+			and type(range) == "number"
+			and type(arcAngle) == "number"
+			and type(sweepDir) == "number"
+		then
+			spawnMeleeSlashVfx(originPos, aimDir, range, arcAngle, sweepDir)
 		end
 	end
 end)

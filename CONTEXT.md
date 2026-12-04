@@ -1,7 +1,7 @@
 # CONTEXT.md — Ashbound Sanctum (Project Handoff & State)
 
 ## 1. Status Terkini
-- **Milestone Aktif:** `v0.2a` (Sistem Upgrade Permanen, Unlock/Equip Senjata, & Sanctum Shop selesai; siap lanjut `v0.2b` untuk logika combat `MeleeArc`).
+- **Milestone Aktif:** `v0.2b` (Sistem Upgrade Permanen, Sanctum Shop, dan senjata melee `BloodScythe` `MeleeArc` + VFX tebasan selesai; siap lanjut `v0.2c` untuk refactor layout Sanctum Shop).
 - **Workflow:** Solo dev (vibe coding). Planner di chat, eksekutor kode di AGY CLI, sinkronisasi via Rojo (`default.project.json` dengan `$ignoreUnknownInstances: true`), aset 3D/map di Roblox Studio + Blender Portable.
 - **Konsep Game:** Dark Gothic Arcane Arena Wave Roguelite (kiting, Dash, 5 Wave, pilih 1 dari 3 kartu buff tiap wave, mata uang permanen `SoulShards`).
 
@@ -9,11 +9,12 @@
 - [x] **v0.1 (MVP):** Core loop 5 wave, auto-cast `RunicLantern`, 2 musuh greybox, 6 kartu buff, Dash, HUD & Buff UI.
 - [ ] **v0.2 (Jalur A — Sedang Dikerjakan):**
   - [x] `v0.2a`: Sistem upgrade permanen (`SoulShards`), penyimpanan unlock/equip senjata di DataStore, dan UI Sanctum Shop (khusus `LOBBY_WAIT`).
-  - [ ] `v0.2b`: Senjata melee pertama **Blood Scythe** (`attackType = "MeleeArc"`, Cone/Arc check di Server + VFX tebasan sabit merah).
+  - [x] `v0.2b`: Senjata melee pertama **Blood Scythe** (`attackType = "MeleeArc"`, Cone/Arc check di Server, sinergi 6 buff + VFX tebasan sabit merah `"MeleeSlash"`).
+  - [ ] `v0.2c`: Refactor UI `Sanctum Shop` menjadi panel persegi panjang dengan menu kategori (Permanent Upgrade, Senjata, dan slot siap ekspansi untuk Skin Senjata).
 - [ ] **v0.3 (Jalur C):** Game feel / Juice (hit flash, floating damage numbers, screen shake ringan, SFX tembak/tebas/dash/kill).
 - [ ] **v0.4 (Jalur B):** Ganti greybox dengan aset low-poly Dark Gothic dari Blender (`.glb`) + atmosfer pencahayaan malam & kabut di Studio.
 
-## 3. Arsitektur File & API Publik Saat Ini (`v0.2a`)
+## 3. Arsitektur File & API Publik Saat Ini (`v0.2b`)
 
 ### `src/shared/` (`ReplicatedStorage.Shared`)
 - `WeaponConfig.luau`: Tipe `AttackType ("Projectile" | "MeleeArc")`, `WeaponDef` (`unlockCost`, `description`, `arcAngle?`), `WeaponList`, `Weapons`. Berisi `RunicLantern` (`unlockCost = 0`) & `BloodScythe` (`MeleeArc`, `unlockCost = 80`, `damage = 28`, `range = 14`, `arcAngle = 110`).
@@ -27,12 +28,12 @@
 - `ServerMain.server.luau`: Entry point inisialisasi urutan `Remotes` -> `PlayerData` -> `EnemySpawner` -> `CombatServer` -> `RoundManager`.
 - `PlayerData.luau`: DataStore `"AshboundSanctum_v1"` (key `"User_" .. UserId`), profil `{ SoulShards, Upgrades, UnlockedWeapons, EquippedWeapon }` dengan merge aman untuk data lama v0.1, `leaderstats.SoulShards`, `pcall` fallback aman (`isLoaded`), dan broadcast `ProfileUpdated`. Publik: `Init`, `GetProfile`, `GetShards`, `AddShards`, `SpendShards`, `BuyUpgrade`, `UnlockWeapon`, `EquipWeapon`, `GetUpgradeLevel`, `GetEquippedWeaponId`, `SavePlayer`.
 - `EnemySpawner.luau`: Placeholder kubus (CollisionGroup `"Enemies"` non-collide antar musuh, `HipHeight = 0.25`, `AutoRotate = false`), loop AI 0.05s pakai `humanoid:Move(flatDir.Unit, false)` (fix zig-zag), contact damage cek jarak `<= 4.5` studs, hormati `IsInvulnerable`. Publik: `Init`, `SpawnEnemy`, `GetActiveEnemies`, `GetActiveEnemyCount`, `ClearAllEnemies`, `SetOnEnemyDied`.
-- `CombatServer.luau`: Auto-cast via Heartbeat, membaca `ArcaneMight` dari `PlayerData` untuk pengali damage dasar & `GetEquippedWeaponId` (fallback aman ke `RunicLantern` + `warn` sekali jika equip `MeleeArc` sebelum `v0.2b`), simulasi proyektil server tanpa `.Touched`, dukung 6 buff, validasi Dash 2.5s + kebal 0.25s, dan hook `SetOnEnemyDiedHook`. Publik: `Init`, `SetCombatEnabled`, `AddBuff`, `ResetPlayerCombatState`, `GetPlayerBuffs`, `SetOnEnemyDiedHook`.
+- `CombatServer.luau`: Auto-cast via Heartbeat mendukung `"Projectile"` (`RunicLantern`) dan `"MeleeArc"` (`BloodScythe` dengan server-authoritative cone/arc check `110°` + point-blank `<= 3.5` studs, arah sweep bolak-balik `1/-1`, follow-up slash `TwinCast` `0.14s` 70% dmg, dan 1x pantulan `ChainSigil` per ayunan), membaca `ArcaneMight` & `GetEquippedWeaponId` dari `PlayerData`, dukung 6 buff penuh, validasi Dash 2.5s + kebal 0.25s, dan hook `SetOnEnemyDiedHook`. Publik: `Init`, `SetCombatEnabled`, `AddBuff`, `ResetPlayerCombatState`, `GetPlayerBuffs`, `SetOnEnemyDiedHook`.
 - `RoundManager.luau`: State machine (`"LOBBY_WAIT" | "WAVE_ACTIVE" | "BUFF_SELECT" | "ROUND_END"`) dengan `runId` unik, anti-spoof validasi buff, teleport ke `PlayerSpawn`, terapkan bonus permanen `Vitality` & `Swiftness` saat `StartRun` (dan saat beli di lobi), serta handler transaksi toko (`RequestBuyUpgrade`, `RequestUnlockWeapon`, `RequestEquipWeapon`) khusus saat `"LOBBY_WAIT"`. Publik: `Init`, `GetState`.
 
 ### `src/client/` (`StarterPlayer.StarterPlayerScripts.Client`)
 - `MovementClient.client.luau`: Dash via `LeftShift` / `Q` (`LinearVelocity` mode Plane, ~65 studs/s selama 0.2s).
-- `VfxClient.client.luau`: Efek lokal di `Workspace.ClientVfx` (`Projectile`, `Hit`, `ChainSigil`, `CrimsonNova`, `Dash`, `FireZone`).
+- `VfxClient.client.luau`: Efek lokal di `Workspace.ClientVfx` (`Projectile`, `Hit`, `ChainSigil`, `CrimsonNova`, `Dash`, `FireZone`, `MeleeSlash` sabit merah darah `#C81E2B` berpinggiran ungu gelap yang menyapu busur selama 0.16s).
 - `HUDClient.client.luau`: `AshboundHUD` tema Dark Gothic (`#141218`, `#C9A45C`, `#A8242B`, `#F2EDE4`).
 - `BuffUIClient.client.luau`: `AshboundBuffUI` popup 3 kartu buff + countdown 15 detik.
 - `ShopUIClient.client.luau`: `AshboundShopUI` tombol `SANCTUM SHOP` kanan bawah (khusus `LOBBY_WAIT`) + modal Upgrades & Arsenal sinkron dengan `ProfileUpdated`.

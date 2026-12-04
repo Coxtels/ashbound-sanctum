@@ -22,7 +22,8 @@ export type PlayerCombatState = {
 	lastDashTime: number,
 	lastFireTime: number,
 	invulnToken: number,
-	hasWarnedMeleeFallback: boolean,
+	nextSweepDir: number,
+	resetToken: number,
 }
 
 export type OnEnemyDiedHook = (enemyModel: Model, enemyDef: EnemyConfig.EnemyDef, killerPlayer: Player?) -> ()
@@ -53,6 +54,10 @@ local DASH_COOLDOWN = 2.5
 local DASH_INVULNERABILITY_DURATION = 0.25
 local FIRE_ZONE_TICK_INTERVAL = 0.5
 local PROJECTILE_HIT_PADDING = 1.2
+local DEFAULT_MELEE_ARC_ANGLE = 110
+local MELEE_POINT_BLANK_RANGE = 3.5
+local MELEE_FOLLOWUP_DELAY = 0.14
+local MELEE_FOLLOWUP_DAMAGE_MULTIPLIER = 0.7
 
 local playerStates: { [Player]: PlayerCombatState } = {}
 local activeProjectiles: { ActiveProjectile } = {}
@@ -77,7 +82,8 @@ local function getOrCreateState(player: Player): PlayerCombatState
 		lastDashTime = 0,
 		lastFireTime = 0,
 		invulnToken = 0,
-		hasWarnedMeleeFallback = false,
+		nextSweepDir = 1,
+		resetToken = 0,
 	}
 	playerStates[player] = state
 	return state
@@ -178,7 +184,14 @@ local function rotateDirectionAroundY(dir: Vector3, angleRadians: number): Vecto
 	return dir
 end
 
-local function triggerChainSigil(owner: Player, state: PlayerCombatState, firstEnemy: Model, firstPos: Vector3, baseDamage: number)
+local function triggerChainSigil(
+	owner: Player,
+	state: PlayerCombatState,
+	firstEnemy: Model,
+	firstPos: Vector3,
+	baseDamage: number,
+	maxBouncesOverride: number?
+)
 	local chainStacks = getBuffStacks(state, "ChainSigil")
 	if chainStacks <= 0 then
 		return
@@ -190,6 +203,9 @@ local function triggerChainSigil(owner: Player, state: PlayerCombatState, firstE
 	end
 
 	local bounceCount = (buffDef.params.bounceCount or 1) * chainStacks
+	if maxBouncesOverride then
+		bounceCount = math.min(bounceCount, maxBouncesOverride)
+	end
 	local bounceRadius = buffDef.params.bounceRadius or 14
 	local damageMultiplier = buffDef.params.damageMultiplier or 0.7
 	local bounceDamage = baseDamage * damageMultiplier
@@ -210,6 +226,137 @@ local function triggerChainSigil(owner: Player, state: PlayerCombatState, firstE
 		damageEnemy(nextEnemy, bounceDamage, owner)
 		Remotes.VfxEvent:FireAllClients("ChainSigil", currentPos, nextPos)
 		currentPos = nextPos
+	end
+end
+
+local function computeHorizontalAimDir(originPos: Vector3, targetPos: Vector3, fallbackRoot: BasePart): Vector3
+	local flatDelta = (targetPos - originPos) * Vector3.new(1, 0, 1)
+	if flatDelta.Magnitude > 1e-4 then
+		return flatDelta.Unit
+	end
+
+	local flatLook = fallbackRoot.CFrame.LookVector * Vector3.new(1, 0, 1)
+	if flatLook.Magnitude > 1e-4 then
+		return flatLook.Unit
+	end
+
+	return Vector3.new(0, 0, -1)
+end
+
+local function executeMeleeSlash(
+	player: Player,
+	state: PlayerCombatState,
+	weaponDef: WeaponConfig.WeaponDef,
+	slashDamage: number,
+	originPos: Vector3,
+	aimDir: Vector3,
+	sweepDir: number
+)
+	local arcAngle = weaponDef.arcAngle or DEFAULT_MELEE_ARC_ANGLE
+	local halfAngleCos = math.cos(math.rad(arcAngle * 0.5))
+
+	local hitEnemies: { [Model]: boolean } = {}
+	local primaryHitEnemy: Model? = nil
+	local primaryHitPos: Vector3? = nil
+	local primaryHitDist = math.huge
+
+	for _, enemyModel in EnemySpawner.GetActiveEnemies() do
+		if hitEnemies[enemyModel] then
+			continue
+		end
+
+		local _, enemyRoot = getLivingEnemyParts(enemyModel)
+		if not enemyRoot then
+			continue
+		end
+
+		local enemyPos = enemyRoot.Position
+		local flatToEnemy = (enemyPos - originPos) * Vector3.new(1, 0, 1)
+		local flatDist = flatToEnemy.Magnitude
+
+		if flatDist > weaponDef.range then
+			continue
+		end
+
+		local inArc = false
+		if flatDist <= MELEE_POINT_BLANK_RANGE then
+			inArc = true
+		else
+			local dirToEnemy = flatToEnemy / flatDist
+			if dirToEnemy:Dot(aimDir) >= halfAngleCos then
+				inArc = true
+			end
+		end
+
+		if inArc then
+			hitEnemies[enemyModel] = true
+			damageEnemy(enemyModel, slashDamage, player)
+			Remotes.VfxEvent:FireAllClients("Hit", enemyPos)
+
+			if flatDist < primaryHitDist then
+				primaryHitDist = flatDist
+				primaryHitEnemy = enemyModel
+				primaryHitPos = enemyPos
+			end
+		end
+	end
+
+	Remotes.VfxEvent:FireAllClients("MeleeSlash", originPos, aimDir, weaponDef.range, arcAngle, sweepDir)
+
+	-- Sinergi ChainSigil pada MeleeArc: maksimal 1 pantulan petir per ayunan dari musuh utama yang terkena
+	if primaryHitEnemy and primaryHitPos then
+		triggerChainSigil(player, state, primaryHitEnemy, primaryHitPos, slashDamage, 1)
+	end
+end
+
+local function fireMeleeArcAttack(
+	player: Player,
+	state: PlayerCombatState,
+	weaponDef: WeaponConfig.WeaponDef,
+	effectiveDamage: number,
+	rootPart: BasePart,
+	targetPos: Vector3
+)
+	local originPos = rootPart.Position
+	local aimDir = computeHorizontalAimDir(originPos, targetPos, rootPart)
+
+	local mainSweepDir = state.nextSweepDir
+	state.nextSweepDir = -mainSweepDir
+
+	executeMeleeSlash(player, state, weaponDef, effectiveDamage, originPos, aimDir, mainSweepDir)
+
+	-- Sinergi TwinCast: ayunan lanjutan setiap 0.14s per stack dengan arah balik dan 70% damage
+	local twinStacks = getBuffStacks(state, "TwinCast")
+	if twinStacks > 0 then
+		local capturedResetToken = state.resetToken
+		local followupDamage = effectiveDamage * MELEE_FOLLOWUP_DAMAGE_MULTIPLIER
+
+		for stackIndex = 1, twinStacks do
+			local delaySeconds = stackIndex * MELEE_FOLLOWUP_DELAY
+			local followupSweepDir = if (stackIndex % 2) == 1 then -mainSweepDir else mainSweepDir
+
+			task.delay(delaySeconds, function()
+				if not player.Parent or playerStates[player] ~= state then
+					return
+				end
+				if not state.combatEnabled or state.resetToken ~= capturedResetToken then
+					return
+				end
+
+				local _, liveRoot = getLivingCharacterParts(player)
+				if not liveRoot then
+					return
+				end
+
+				local liveOrigin = liveRoot.Position
+				local _, liveTargetRoot = findNearestEnemy(liveOrigin, weaponDef.range, nil)
+				local followAimDir = if liveTargetRoot
+					then computeHorizontalAimDir(liveOrigin, liveTargetRoot.Position, liveRoot)
+					else aimDir
+
+				executeMeleeSlash(player, state, weaponDef, followupDamage, liveOrigin, followAimDir, followupSweepDir)
+			end)
+		end
 	end
 end
 
@@ -378,21 +525,6 @@ local function stepAutoCast(now: number)
 			continue
 		end
 
-		-- v0.2a fallback aman: jika pemain equip senjata MeleeArc sebelum v0.2b selesai, gunakan RunicLantern sementara tanpa crash
-		if weaponDef.attackType == "MeleeArc" then
-			if not state.hasWarnedMeleeFallback then
-				state.hasWarnedMeleeFallback = true
-				warn(`[CombatServer] Senjata "{weaponDef.id}" (MeleeArc) akan diimplementasikan di v0.2b; fallback sementara ke {WeaponConfig.DefaultWeaponId} untuk {player.Name}.`)
-			end
-			local fallbackDef = WeaponConfig.Get(WeaponConfig.DefaultWeaponId)
-			if not fallbackDef then
-				continue
-			end
-			weaponDef = fallbackDef
-		else
-			state.hasWarnedMeleeFallback = false
-		end
-
 		local effectiveFireRate = weaponDef.fireRate
 		local frenzyStacks = getBuffStacks(state, "FrenzyChant")
 		if frenzyStacks > 0 then
@@ -420,7 +552,7 @@ local function stepAutoCast(now: number)
 		if weaponDef.attackType == "Projectile" then
 			fireProjectileAttack(player, state, weaponDef, effectiveDamage, originPos, nearestRoot.Position)
 		elseif weaponDef.attackType == "MeleeArc" then
-			-- v0.2b: Implementasi serangan MeleeArc (tebasan sabit busur)
+			fireMeleeArcAttack(player, state, weaponDef, effectiveDamage, rootPart, nearestRoot.Position)
 		end
 	end
 end
@@ -626,7 +758,8 @@ function CombatServer.ResetPlayerCombatState(player: Player)
 	state.lastDashTime = 0
 	state.lastFireTime = 0
 	state.invulnToken += 1
-	state.hasWarnedMeleeFallback = false
+	state.nextSweepDir = 1
+	state.resetToken += 1
 	player:SetAttribute("IsInvulnerable", false)
 end
 
