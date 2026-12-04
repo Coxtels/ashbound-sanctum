@@ -11,6 +11,10 @@ export type RemotesMap = {
 	WaveStateChanged: RemoteEvent,
 	RunEnded: RemoteEvent,
 	VfxEvent: RemoteEvent,
+	RequestBuyUpgrade: RemoteEvent,
+	RequestUnlockWeapon: RemoteEvent,
+	RequestEquipWeapon: RemoteEvent,
+	ProfileUpdated: RemoteEvent,
 }
 
 local REMOTES_FOLDER_NAME = "Remotes"
@@ -65,6 +69,10 @@ local Remotes: RemotesMap = {
 	WaveStateChanged = getOrCreateRemoteEvent(remotesFolder, "WaveStateChanged"),
 	RunEnded = getOrCreateRemoteEvent(remotesFolder, "RunEnded"),
 	VfxEvent = getOrCreateRemoteEvent(remotesFolder, "VfxEvent"),
+	RequestBuyUpgrade = getOrCreateRemoteEvent(remotesFolder, "RequestBuyUpgrade"),
+	RequestUnlockWeapon = getOrCreateRemoteEvent(remotesFolder, "RequestUnlockWeapon"),
+	RequestEquipWeapon = getOrCreateRemoteEvent(remotesFolder, "RequestEquipWeapon"),
+	ProfileUpdated = getOrCreateRemoteEvent(remotesFolder, "ProfileUpdated"),
 }
 
 table.freeze(Remotes)

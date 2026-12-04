@@ -23,11 +23,12 @@ AGY CLI DILARANG membuat fitur berikut sebelum v0.1 stabil dan lulus playtest:
 
 ### Mapping Rojo (`src/`)
 - `src/shared/` -> `ReplicatedStorage.Shared`
-  - `WeaponConfig.luau` — Data senjata (`RunicLantern`).
+  - `WeaponConfig.luau` — Data senjata (`RunicLantern`, `BloodScythe` beserta `unlockCost`, `description`, dan `arcAngle`).
+  - `UpgradeConfig.luau` — Data 3 upgrade permanen (`Vitality`, `ArcaneMight`, `Swiftness`, maks level 5) + helper `GetCost` & `GetBonus`.
   - `EnemyConfig.luau` — Data 2 tipe musuh (`HollowThrall`, `AshWraith`).
   - `WaveConfig.luau` — Daftar 5 wave (komposisi musuh & interval spawn).
   - `BuffConfig.luau` — Daftar 6 kartu *Arcane Boons*.
-  - `Remotes.luau` — Pembuat & pengakses terpusat `RemoteEvent` di `ReplicatedStorage.Remotes`.
+  - `Remotes.luau` — Pembuat & pengakses terpusat `RemoteEvent` di `ReplicatedStorage.Remotes` (termasuk remote toko & sinkronisasi profil `v0.2a`).
 - `src/server/` -> `ServerScriptService.Server`
   - `ServerMain.server.luau` — Entry point server tunggal yang menginisialisasi `Remotes` dan seluruh modul server.
   - `PlayerData.luau` — ModuleScript `leaderstats` (`SoulShards`) + `DataStoreService` (wajib ada `pcall` fallback aman jika API Studio mati).
@@ -39,6 +40,7 @@ AGY CLI DILARANG membuat fitur berikut sebelum v0.1 stabil dan lulus playtest:
   - `VfxClient.client.luau` — Renderer VFX client-side untuk `VfxEvent` (`Projectile`, `Hit`, `ChainSigil`, `CrimsonNova`, `Dash`, `FireZone`).
   - `HUDClient.client.luau` — Tampilan HP, Wave saat ini, sisa musuh, SoulShards, dan tombol `Start Run`.
   - `BuffUIClient.client.luau` — Popup pilih 1 dari 3 kartu buff acak setelah wave selesai.
+  - `ShopUIClient.client.luau` — UI `SANCTUM SHOP` (khusus `LOBBY_WAIT`) untuk beli upgrade permanen serta unlock/equip senjata.
 
 ### Kontrak Hierarki di Roblox Studio (Greybox v0.1)
 Kode Server mengacu pada nama objek berikut di Studio:
@@ -83,3 +85,4 @@ Kode Server mengacu pada nama objek berikut di Studio:
 - **Fase 2:** Buat `PlayerData.luau` + `EnemySpawner.luau` + `ServerMain.server.luau` (uji spawn musuh & AI kejar).
 - **Fase 3:** Buat `CombatServer.luau` + `MovementClient.client.luau` + `VfxClient.client.luau` (uji auto-cast proyektil, kill musuh, VFX, dan Dash).
 - **Fase 4:** Buat `RoundManager.luau` + `HUDClient.client.luau` + `BuffUIClient.client.luau` (uji siklus penuh 5 wave & 6 kartu buff).
+- **v0.2a:** Tambah `UpgradeConfig.luau`, data `BloodScythe` di `WeaponConfig.luau`, perluas profil & transaksi di `PlayerData.luau`, integrasi bonus permanen & transaksi lobi di `RoundManager.luau` & `CombatServer.luau`, serta `ShopUIClient.client.luau`.

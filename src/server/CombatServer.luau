@@ -8,6 +8,7 @@ local ServerScriptService = game:GetService("ServerScriptService")
 local WeaponConfig = require(ReplicatedStorage.Shared.WeaponConfig)
 local BuffConfig = require(ReplicatedStorage.Shared.BuffConfig)
 local EnemyConfig = require(ReplicatedStorage.Shared.EnemyConfig)
+local UpgradeConfig = require(ReplicatedStorage.Shared.UpgradeConfig)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 
 local EnemySpawner = require(ServerScriptService.Server.EnemySpawner)
@@ -21,6 +22,7 @@ export type PlayerCombatState = {
 	lastDashTime: number,
 	lastFireTime: number,
 	invulnToken: number,
+	hasWarnedMeleeFallback: boolean,
 }
 
 export type OnEnemyDiedHook = (enemyModel: Model, enemyDef: EnemyConfig.EnemyDef, killerPlayer: Player?) -> ()
@@ -69,12 +71,13 @@ local function getOrCreateState(player: Player): PlayerCombatState
 
 	local state: PlayerCombatState = {
 		combatEnabled = false,
-		weaponId = WeaponConfig.DefaultWeaponId,
+		weaponId = PlayerData.GetEquippedWeaponId(player),
 		activeBuffs = {},
 		killCount = 0,
 		lastDashTime = 0,
 		lastFireTime = 0,
 		invulnToken = 0,
+		hasWarnedMeleeFallback = false,
 	}
 	playerStates[player] = state
 	return state
@@ -214,6 +217,7 @@ local function fireProjectileAttack(
 	player: Player,
 	state: PlayerCombatState,
 	weaponDef: WeaponConfig.WeaponDef,
+	effectiveDamage: number,
 	originPos: Vector3,
 	targetPos: Vector3
 )
@@ -254,7 +258,7 @@ local function fireProjectileAttack(
 			position = originPos,
 			direction = dir,
 			speed = weaponDef.projectileSpeed,
-			damage = weaponDef.damage,
+			damage = effectiveDamage,
 			maxRange = weaponDef.range,
 			distanceTraveled = 0,
 		}
@@ -367,9 +371,26 @@ local function stepAutoCast(now: number)
 			continue
 		end
 
-		local weaponDef = WeaponConfig.Get(state.weaponId)
+		local equippedWeaponId = PlayerData.GetEquippedWeaponId(player)
+		state.weaponId = equippedWeaponId
+		local weaponDef = WeaponConfig.Get(equippedWeaponId)
 		if not weaponDef then
 			continue
+		end
+
+		-- v0.2a fallback aman: jika pemain equip senjata MeleeArc sebelum v0.2b selesai, gunakan RunicLantern sementara tanpa crash
+		if weaponDef.attackType == "MeleeArc" then
+			if not state.hasWarnedMeleeFallback then
+				state.hasWarnedMeleeFallback = true
+				warn(`[CombatServer] Senjata "{weaponDef.id}" (MeleeArc) akan diimplementasikan di v0.2b; fallback sementara ke {WeaponConfig.DefaultWeaponId} untuk {player.Name}.`)
+			end
+			local fallbackDef = WeaponConfig.Get(WeaponConfig.DefaultWeaponId)
+			if not fallbackDef then
+				continue
+			end
+			weaponDef = fallbackDef
+		else
+			state.hasWarnedMeleeFallback = false
 		end
 
 		local effectiveFireRate = weaponDef.fireRate
@@ -392,10 +413,14 @@ local function stepAutoCast(now: number)
 
 		state.lastFireTime = now
 
+		local arcaneMightLevel = PlayerData.GetUpgradeLevel(player, "ArcaneMight")
+		local damageMultiplier = 1 + UpgradeConfig.GetBonus("ArcaneMight", arcaneMightLevel)
+		local effectiveDamage = weaponDef.damage * damageMultiplier
+
 		if weaponDef.attackType == "Projectile" then
-			fireProjectileAttack(player, state, weaponDef, originPos, nearestRoot.Position)
+			fireProjectileAttack(player, state, weaponDef, effectiveDamage, originPos, nearestRoot.Position)
 		elseif weaponDef.attackType == "MeleeArc" then
-			-- v0.2: Percabangan siap untuk senjata MeleeArc (tebasan busur jarak dekat)
+			-- v0.2b: Implementasi serangan MeleeArc (tebasan sabit busur)
 		end
 	end
 end
@@ -595,12 +620,13 @@ end
 function CombatServer.ResetPlayerCombatState(player: Player)
 	local state = getOrCreateState(player)
 	state.combatEnabled = false
-	state.weaponId = WeaponConfig.DefaultWeaponId
+	state.weaponId = PlayerData.GetEquippedWeaponId(player)
 	table.clear(state.activeBuffs)
 	state.killCount = 0
 	state.lastDashTime = 0
 	state.lastFireTime = 0
 	state.invulnToken += 1
+	state.hasWarnedMeleeFallback = false
 	player:SetAttribute("IsInvulnerable", false)
 end
 

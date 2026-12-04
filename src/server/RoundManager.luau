@@ -8,6 +8,7 @@ local Workspace = game:GetService("Workspace")
 local BuffConfig = require(ReplicatedStorage.Shared.BuffConfig)
 local EnemyConfig = require(ReplicatedStorage.Shared.EnemyConfig)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
+local UpgradeConfig = require(ReplicatedStorage.Shared.UpgradeConfig)
 local WaveConfig = require(ReplicatedStorage.Shared.WaveConfig)
 
 local CombatServer = require(ServerScriptService.Server.CombatServer)
@@ -28,6 +29,8 @@ type OfferedCardPayload = {
 local BUFF_SELECT_TIMEOUT = 15
 local ROUND_END_DELAY = 4
 local MAX_BUFF_CHOICES = 3
+local BASE_MAX_HEALTH = 100
+local BASE_WALK_SPEED = 16
 
 local currentState: RoundState = "LOBBY_WAIT"
 local currentWave = 0
@@ -113,6 +116,20 @@ local function getPlayerSpawnCFrame(index: number, totalCount: number): CFrame?
 	return CFrame.new(playerSpawn.Position.X + offsetX, spawnY, playerSpawn.Position.Z + offsetZ)
 end
 
+local function applyPermanentStats(player: Player, humanoid: Humanoid, healToFull: boolean)
+	local vitalityBonus = UpgradeConfig.GetBonus("Vitality", PlayerData.GetUpgradeLevel(player, "Vitality"))
+	local swiftnessBonus = UpgradeConfig.GetBonus("Swiftness", PlayerData.GetUpgradeLevel(player, "Swiftness"))
+
+	humanoid.MaxHealth = BASE_MAX_HEALTH + vitalityBonus
+	humanoid.WalkSpeed = BASE_WALK_SPEED + swiftnessBonus
+
+	if healToFull then
+		humanoid.Health = humanoid.MaxHealth
+	else
+		humanoid.Health = math.min(humanoid.Health, humanoid.MaxHealth)
+	end
+end
+
 local function preparePlayerCharacter(player: Player, targetCFrame: CFrame?): Humanoid?
 	if not player.Parent then
 		return nil
@@ -131,7 +148,7 @@ local function preparePlayerCharacter(player: Player, targetCFrame: CFrame?): Hu
 		return nil
 	end
 
-	humanoid.Health = humanoid.MaxHealth
+	applyPermanentStats(player, humanoid, true)
 
 	if targetCFrame then
 		character:PivotTo(targetCFrame)
@@ -514,6 +531,46 @@ local function handleSelectBuff(player: Player, rawBuffId: unknown)
 	CombatServer.AddBuff(player, rawBuffId)
 end
 
+local function handleRequestBuyUpgrade(player: Player, rawUpgradeId: unknown)
+	if currentState ~= "LOBBY_WAIT" then
+		return
+	end
+	if type(rawUpgradeId) ~= "string" then
+		return
+	end
+
+	local success, _reason = PlayerData.BuyUpgrade(player, rawUpgradeId)
+	if success then
+		local character = player.Character
+		local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
+		if humanoid and humanoid.Health > 0 then
+			applyPermanentStats(player, humanoid, true)
+		end
+	end
+end
+
+local function handleRequestUnlockWeapon(player: Player, rawWeaponId: unknown)
+	if currentState ~= "LOBBY_WAIT" then
+		return
+	end
+	if type(rawWeaponId) ~= "string" then
+		return
+	end
+
+	PlayerData.UnlockWeapon(player, rawWeaponId)
+end
+
+local function handleRequestEquipWeapon(player: Player, rawWeaponId: unknown)
+	if currentState ~= "LOBBY_WAIT" then
+		return
+	end
+	if type(rawWeaponId) ~= "string" then
+		return
+	end
+
+	PlayerData.EquipWeapon(player, rawWeaponId)
+end
+
 local function handleEnemyDiedHook(_enemyModel: Model, enemyDef: EnemyConfig.EnemyDef, killerPlayer: Player?)
 	if currentState ~= "WAVE_ACTIVE" then
 		return
@@ -543,6 +600,15 @@ function RoundManager.Init()
 
 	local selectConn = Remotes.SelectBuff.OnServerEvent:Connect(handleSelectBuff)
 	table.insert(globalConnections, selectConn)
+
+	local buyUpgradeConn = Remotes.RequestBuyUpgrade.OnServerEvent:Connect(handleRequestBuyUpgrade)
+	table.insert(globalConnections, buyUpgradeConn)
+
+	local unlockWeaponConn = Remotes.RequestUnlockWeapon.OnServerEvent:Connect(handleRequestUnlockWeapon)
+	table.insert(globalConnections, unlockWeaponConn)
+
+	local equipWeaponConn = Remotes.RequestEquipWeapon.OnServerEvent:Connect(handleRequestEquipWeapon)
+	table.insert(globalConnections, equipWeaponConn)
 
 	local addedConn = Players.PlayerAdded:Connect(function(player: Player)
 		sendWaveStateToPlayer(player)
