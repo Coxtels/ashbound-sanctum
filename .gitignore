@@ -6,5 +6,7 @@
 /*.rbxlx
 /*.rbxl.lock
 /*.rbxlx.lock
+*.blend1
+*.blend
 
 sourcemap.json
