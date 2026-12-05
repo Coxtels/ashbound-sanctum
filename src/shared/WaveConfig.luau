@@ -15,46 +15,50 @@ export type WaveDef = {
 local Waves: { WaveDef } = {
 	{
 		waveNumber = 1,
-		spawnInterval = 1.5,
+		spawnInterval = 1.2,
 		clearBonusShards = 0,
 		enemies = {
-			{ enemyId = "HollowThrall", count = 5 },
+			{ enemyId = "HollowThrall", count = 7 },
 		},
 	},
 	{
 		waveNumber = 2,
-		spawnInterval = 1.3,
+		spawnInterval = 1.05,
 		clearBonusShards = 0,
 		enemies = {
-			{ enemyId = "HollowThrall", count = 6 },
-			{ enemyId = "AshWraith", count = 2 },
+			{ enemyId = "HollowThrall", count = 8 },
+			{ enemyId = "AshWraith", count = 4 },
 		},
 	},
 	{
 		waveNumber = 3,
-		spawnInterval = 1.1,
+		spawnInterval = 0.95,
 		clearBonusShards = 0,
 		enemies = {
-			{ enemyId = "HollowThrall", count = 6 },
+			{ enemyId = "HollowThrall", count = 8 },
 			{ enemyId = "AshWraith", count = 5 },
+			{ enemyId = "RuneCultist", count = 3 },
 		},
 	},
 	{
 		waveNumber = 4,
-		spawnInterval = 0.9,
+		spawnInterval = 0.85,
 		clearBonusShards = 0,
 		enemies = {
 			{ enemyId = "HollowThrall", count = 10 },
-			{ enemyId = "AshWraith", count = 6 },
+			{ enemyId = "AshWraith", count = 7 },
+			{ enemyId = "RuneCultist", count = 5 },
 		},
 	},
 	{
 		waveNumber = 5,
 		spawnInterval = 0.8,
-		clearBonusShards = 50,
+		clearBonusShards = 75,
 		enemies = {
-			{ enemyId = "HollowThrall", count = 12 },
-			{ enemyId = "AshWraith", count = 10 },
+			{ enemyId = "SanctumWarden", count = 1 },
+			{ enemyId = "HollowThrall", count = 8 },
+			{ enemyId = "AshWraith", count = 6 },
+			{ enemyId = "RuneCultist", count = 4 },
 		},
 	},
 }

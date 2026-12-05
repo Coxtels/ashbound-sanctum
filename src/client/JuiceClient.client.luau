@@ -539,6 +539,11 @@ Remotes.VfxEvent.OnClientEvent:Connect(function(vfxType: unknown, ...: any)
 			addTrauma(0.45)
 			playSound("CrimsonNova", centerPos)
 		end
+	elseif vfxType == "BossSlamImpact" then
+		local centerPos = args[1]
+		if typeof(centerPos) == "Vector3" then
+			addTrauma(0.5)
+		end
 	elseif vfxType == "ChainSigil" then
 		local fromPos = args[1]
 		if typeof(fromPos) == "Vector3" then

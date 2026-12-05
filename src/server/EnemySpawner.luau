@@ -3,10 +3,12 @@
 local PhysicsService = game:GetService("PhysicsService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local ServerStorage = game:GetService("ServerStorage")
 local Workspace = game:GetService("Workspace")
 
 local EnemyConfig = require(ReplicatedStorage.Shared.EnemyConfig)
+local Remotes = require(ReplicatedStorage.Shared.Remotes)
 
 export type OnEnemyDiedCallback = (enemyModel: Model, enemyDef: EnemyConfig.EnemyDef, lastKillerPlayer: Player?) -> ()
 
@@ -14,9 +16,23 @@ type ActiveEnemyRecord = {
 	model: Model,
 	humanoid: Humanoid,
 	rootPart: BasePart,
+	alignOrientation: AlignOrientation,
 	enemyDef: EnemyConfig.EnemyDef,
 	lastAttackTime: number,
+	lastFireTime: number,
+	lastSlamTime: number,
+	isSlamming: boolean,
+	activeSlamThread: thread?,
 	connections: { RBXScriptConnection },
+}
+
+type ActiveEnemyProjectile = {
+	position: Vector3,
+	direction: Vector3,
+	speed: number,
+	damage: number,
+	maxRange: number,
+	distanceTraveled: number,
 }
 
 type LivingTarget = {
@@ -29,15 +45,25 @@ local AI_TICK_INTERVAL = 0.05
 local CONTACT_DAMAGE_RANGE = 4.5
 local DEATH_CLEANUP_DELAY = 0.4
 local ENEMY_COLLISION_GROUP = "Enemies"
+local RANGED_RETREAT_RANGE = 14
+local RANGED_RETREAT_SPEED_FACTOR = 0.55
+local ENEMY_PROJECTILE_MAX_RANGE = 65
+local ENEMY_PROJECTILE_HIT_RADIUS = 3
+local BOSS_SLAM_TRIGGER_RANGE = 22
+local BOSS_SLAM_TELEGRAPH_DURATION = 0.9
 
 local PLACEHOLDER_SIZES: { [string]: Vector3 } = {
 	HollowThrall = Vector3.new(3.2, 4.6, 3.2),
 	AshWraith = Vector3.new(2.2, 3.8, 2.2),
+	RuneCultist = Vector3.new(2.6, 4.2, 2.6),
+	SanctumWarden = Vector3.new(3.2, 4.6, 3.2),
 }
 local DEFAULT_PLACEHOLDER_SIZE = Vector3.new(2.8, 4.0, 2.8)
 
 local activeEnemies: { [Model]: ActiveEnemyRecord } = {}
+local activeEnemyProjectiles: { ActiveEnemyProjectile } = {}
 local onEnemyDiedCallback: OnEnemyDiedCallback? = nil
+local roundSessionToken = 0
 local isInitialized = false
 local hasWarnedMissingArena = false
 local hasWarnedMissingSpawns = false
@@ -112,12 +138,14 @@ local function attachHealthBillboard(
 	enemyDef: EnemyConfig.EnemyDef,
 	heightOffset: number
 ): RBXScriptConnection
+	local isBoss = enemyDef.behaviorType == "Boss"
+
 	local billboard = Instance.new("BillboardGui")
 	billboard.Name = "EnemyStatusGui"
-	billboard.Size = UDim2.fromOffset(140, 42)
+	billboard.Size = if isBoss then UDim2.fromOffset(210, 52) else UDim2.fromOffset(140, 42)
 	billboard.StudsOffset = Vector3.new(0, heightOffset, 0)
 	billboard.AlwaysOnTop = true
-	billboard.MaxDistance = 80
+	billboard.MaxDistance = if isBoss then 120 else 80
 	billboard.Adornee = rootPart
 	billboard.Parent = rootPart
 
@@ -126,9 +154,10 @@ local function attachHealthBillboard(
 	nameLabel.Size = UDim2.new(1, 0, 0.5, 0)
 	nameLabel.Position = UDim2.new(0, 0, 0, 0)
 	nameLabel.BackgroundTransparency = 1
-	nameLabel.Text = enemyDef.name
-	nameLabel.TextColor3 = Color3.fromRGB(245, 240, 235)
-	nameLabel.TextStrokeTransparency = 0.2
+	nameLabel.Text = if isBoss then `[BOSS] {enemyDef.name}` else enemyDef.name
+	nameLabel.TextColor3 = if isBoss then Color3.fromRGB(235, 182, 58) else Color3.fromRGB(245, 240, 235)
+	nameLabel.TextStrokeColor3 = if isBoss then Color3.fromRGB(52, 32, 6) else Color3.fromRGB(0, 0, 0)
+	nameLabel.TextStrokeTransparency = if isBoss then 0.05 else 0.2
 	nameLabel.TextScaled = true
 	nameLabel.Font = Enum.Font.GothamBold
 	nameLabel.Parent = billboard
@@ -138,7 +167,7 @@ local function attachHealthBillboard(
 	hpLabel.Size = UDim2.new(1, 0, 0.5, 0)
 	hpLabel.Position = UDim2.new(0, 0, 0.5, 0)
 	hpLabel.BackgroundTransparency = 1
-	hpLabel.TextColor3 = Color3.fromRGB(255, 110, 110)
+	hpLabel.TextColor3 = if isBoss then Color3.fromRGB(255, 204, 102) else Color3.fromRGB(255, 110, 110)
 	hpLabel.TextStrokeTransparency = 0.2
 	hpLabel.TextScaled = true
 	hpLabel.Font = Enum.Font.GothamSemibold
@@ -155,6 +184,32 @@ local function attachHealthBillboard(
 	return humanoid.HealthChanged:Connect(function(newHealth: number)
 		updateHpText(newHealth)
 	end)
+end
+
+local function attachFacingController(rootPart: BasePart, facingOffsetDeg: number): AlignOrientation
+	local existingAlign = rootPart:FindFirstChild("FacingAlignOrientation")
+	if existingAlign then
+		existingAlign:Destroy()
+	end
+	local existingAttachment = rootPart:FindFirstChild("FacingAttachment")
+	if existingAttachment then
+		existingAttachment:Destroy()
+	end
+
+	local attachment = Instance.new("Attachment")
+	attachment.Name = "FacingAttachment"
+	attachment.Parent = rootPart
+
+	local alignOrientation = Instance.new("AlignOrientation")
+	alignOrientation.Name = "FacingAlignOrientation"
+	alignOrientation.Mode = Enum.OrientationAlignmentMode.OneAttachment
+	alignOrientation.Attachment0 = attachment
+	alignOrientation.MaxTorque = 100000
+	alignOrientation.Responsiveness = 18
+	alignOrientation.CFrame = CFrame.Angles(0, math.rad(facingOffsetDeg), 0)
+	alignOrientation.Parent = rootPart
+
+	return alignOrientation
 end
 
 local function setupEnemyCollisionGroup()
@@ -317,7 +372,9 @@ local function createPlaceholderEnemy(enemyDef: EnemyConfig.EnemyDef): (Model, H
 	local model = Instance.new("Model")
 	model.Name = enemyDef.id
 
-	local size = PLACEHOLDER_SIZES[enemyDef.id] or DEFAULT_PLACEHOLDER_SIZE
+	local baseSize = PLACEHOLDER_SIZES[enemyDef.id] or DEFAULT_PLACEHOLDER_SIZE
+	local scaleMultiplier = enemyDef.scaleMultiplier or 1
+	local size = baseSize * scaleMultiplier
 
 	local rootPart = Instance.new("Part")
 	rootPart.Name = "HumanoidRootPart"
@@ -360,6 +417,15 @@ local function createEnemyFromTemplateOrPlaceholder(enemyDef: EnemyConfig.EnemyD
 end
 
 local function disconnectRecord(record: ActiveEnemyRecord)
+	if record.activeSlamThread then
+		local threadToCancel = record.activeSlamThread
+		record.activeSlamThread = nil
+		if coroutine.running() ~= threadToCancel then
+			task.cancel(threadToCancel)
+		end
+	end
+	record.isSlamming = false
+
 	for _, conn in record.connections do
 		conn:Disconnect()
 	end
@@ -395,6 +461,174 @@ local function collectLivingTargets(): { LivingTarget }
 	return targets
 end
 
+local function closestPointOnSegmentT(a: Vector3, b: Vector3, p: Vector3): (number, Vector3)
+	local ab = b - a
+	local abLenSq = ab:Dot(ab)
+	if abLenSq <= 1e-6 then
+		return 0, a
+	end
+
+	local t = math.clamp((p - a):Dot(ab) / abLenSq, 0, 1)
+	return t, a + (ab * t)
+end
+
+local function buildObstacleRaycastParams(): RaycastParams?
+	local arena = Workspace:FindFirstChild("Arena")
+	if not arena then
+		return nil
+	end
+
+	local includeList: { Instance } = {}
+	local propsFolder = arena:FindFirstChild("Props")
+	if propsFolder then
+		table.insert(includeList, propsFolder)
+	end
+	local wallsFolder = arena:FindFirstChild("Walls")
+	if wallsFolder then
+		table.insert(includeList, wallsFolder)
+	end
+
+	if #includeList == 0 then
+		return nil
+	end
+
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	params.FilterDescendantsInstances = includeList
+	return params
+end
+
+local function spawnEnemyProjectile(startPos: Vector3, targetDir: Vector3, speed: number, damage: number)
+	local projectile: ActiveEnemyProjectile = {
+		position = startPos,
+		direction = targetDir,
+		speed = speed,
+		damage = damage,
+		maxRange = ENEMY_PROJECTILE_MAX_RANGE,
+		distanceTraveled = 0,
+	}
+	table.insert(activeEnemyProjectiles, projectile)
+
+	Remotes.VfxEvent:FireAllClients("EnemyProjectile", startPos, targetDir, speed, ENEMY_PROJECTILE_MAX_RANGE)
+end
+
+local function stepEnemyProjectiles(dt: number)
+	if #activeEnemyProjectiles == 0 then
+		return
+	end
+
+	local targets = collectLivingTargets()
+	local rayParams = buildObstacleRaycastParams()
+
+	for i = #activeEnemyProjectiles, 1, -1 do
+		local proj = activeEnemyProjectiles[i]
+		local stepDist = proj.speed * dt
+		local prevPos = proj.position
+		local nextPos = prevPos + (proj.direction * stepDist)
+		local segmentEnd = nextPos
+		local hitObstacle = false
+
+		if rayParams then
+			local rayResult = Workspace:Raycast(prevPos, nextPos - prevPos, rayParams)
+			if rayResult then
+				segmentEnd = rayResult.Position
+				hitObstacle = true
+			end
+		end
+
+		local hitTarget: LivingTarget? = nil
+		local bestT = math.huge
+
+		for _, target in targets do
+			if target.player:GetAttribute("IsInvulnerable") == true then
+				continue
+			end
+
+			local t, closestPoint = closestPointOnSegmentT(prevPos, segmentEnd, target.rootPart.Position)
+			local distToPlayer = (target.rootPart.Position - closestPoint).Magnitude
+			if distToPlayer <= ENEMY_PROJECTILE_HIT_RADIUS and t < bestT then
+				bestT = t
+				hitTarget = target
+			end
+		end
+
+		if hitTarget then
+			hitTarget.humanoid:TakeDamage(proj.damage)
+			table.remove(activeEnemyProjectiles, i)
+			continue
+		end
+
+		if hitObstacle then
+			table.remove(activeEnemyProjectiles, i)
+			continue
+		end
+
+		proj.position = nextPos
+		proj.distanceTraveled += stepDist
+
+		if proj.distanceTraveled >= proj.maxRange then
+			table.remove(activeEnemyProjectiles, i)
+		end
+	end
+end
+
+local function triggerBossSlam(model: Model, record: ActiveEnemyRecord, now: number)
+	local slamRadius = record.enemyDef.slamRadius or 15
+	local slamDamage = record.enemyDef.slamDamage or 28
+	local bossPos = record.rootPart.Position
+	local capturedSession = roundSessionToken
+
+	record.isSlamming = true
+	record.lastSlamTime = now
+	record.humanoid:Move(Vector3.zero, false)
+
+	Remotes.VfxEvent:FireAllClients("BossSlamTelegraph", bossPos, slamRadius, BOSS_SLAM_TELEGRAPH_DURATION)
+
+	record.activeSlamThread = task.delay(BOSS_SLAM_TELEGRAPH_DURATION, function()
+		record.activeSlamThread = nil
+
+		if capturedSession ~= roundSessionToken then
+			return
+		end
+		if activeEnemies[model] ~= record or not model.Parent or not record.humanoid.Parent then
+			return
+		end
+		if record.humanoid.Health <= 0 then
+			return
+		end
+
+		record.isSlamming = false
+
+		for _, target in collectLivingTargets() do
+			if target.player:GetAttribute("IsInvulnerable") == true then
+				continue
+			end
+
+			local flatDelta = (target.rootPart.Position - bossPos) * Vector3.new(1, 0, 1)
+			if flatDelta.Magnitude <= slamRadius then
+				target.humanoid:TakeDamage(slamDamage)
+			end
+		end
+
+		Remotes.VfxEvent:FireAllClients("BossSlamImpact", bossPos, slamRadius)
+	end)
+end
+
+local function tryDealContactDamage(record: ActiveEnemyRecord, target: LivingTarget, distance: number, now: number)
+	local contactRange = math.max(
+		CONTACT_DAMAGE_RANGE,
+		(math.max(record.rootPart.Size.X, record.rootPart.Size.Z) * 0.5) + 2.2
+	)
+	if distance <= contactRange then
+		if (now - record.lastAttackTime) >= record.enemyDef.attackCooldown then
+			if target.player:GetAttribute("IsInvulnerable") ~= true then
+				record.lastAttackTime = now
+				target.humanoid:TakeDamage(record.enemyDef.contactDamage)
+			end
+		end
+	end
+end
+
 local function stepAI()
 	local targets = collectLivingTargets()
 	local now = os.clock()
@@ -427,22 +661,73 @@ local function stepAI()
 			end
 		end
 
-		if nearestTarget then
-			local flatDir = (nearestTarget.rootPart.Position - enemyPos) * Vector3.new(1, 0, 1)
-			if flatDir.Magnitude > 0.1 then
+		if not nearestTarget then
+			continue
+		end
+
+		local flatDir = (nearestTarget.rootPart.Position - enemyPos) * Vector3.new(1, 0, 1)
+		local flatDist = flatDir.Magnitude
+
+		if flatDist > 0.1 then
+			record.alignOrientation.CFrame = CFrame.lookAt(Vector3.zero, flatDir)
+				* CFrame.Angles(0, math.rad(record.enemyDef.facingOffsetDeg), 0)
+		end
+
+		local behaviorType = record.enemyDef.behaviorType
+
+		if behaviorType == "RangedKite" then
+			local preferredRange = record.enemyDef.preferredRange or 34
+			if flatDist > preferredRange then
+				if flatDist > 0.1 then
+					record.humanoid:Move(flatDir.Unit, false)
+				else
+					record.humanoid:Move(Vector3.zero, false)
+				end
+			else
+				if flatDist < RANGED_RETREAT_RANGE and flatDist > 0.1 then
+					record.humanoid:Move(-flatDir.Unit * RANGED_RETREAT_SPEED_FACTOR, false)
+				else
+					record.humanoid:Move(Vector3.zero, false)
+				end
+
+				local fireCooldown = record.enemyDef.fireCooldown or 2.4
+				if (now - record.lastFireTime) >= fireCooldown and flatDist > 0.1 then
+					record.lastFireTime = now
+					local projSpeed = record.enemyDef.projectileSpeed or 32
+					local projDamage = record.enemyDef.projectileDamage or 16
+					spawnEnemyProjectile(enemyPos, flatDir.Unit, projSpeed, projDamage)
+				end
+			end
+
+			tryDealContactDamage(record, nearestTarget, nearestDistance, now)
+		elseif behaviorType == "Boss" then
+			if record.isSlamming then
+				record.humanoid:Move(Vector3.zero, false)
+				continue
+			end
+
+			local slamCooldown = record.enemyDef.slamCooldown or 5.5
+			if nearestDistance <= BOSS_SLAM_TRIGGER_RANGE and (now - record.lastSlamTime) >= slamCooldown then
+				triggerBossSlam(model, record, now)
+				continue
+			end
+
+			if flatDist > 0.1 then
 				record.humanoid:Move(flatDir.Unit, false)
 			else
 				record.humanoid:Move(Vector3.zero, false)
 			end
 
-			if nearestDistance <= CONTACT_DAMAGE_RANGE then
-				if (now - record.lastAttackTime) >= record.enemyDef.attackCooldown then
-					if nearestTarget.player:GetAttribute("IsInvulnerable") ~= true then
-						record.lastAttackTime = now
-						nearestTarget.humanoid:TakeDamage(record.enemyDef.contactDamage)
-					end
-				end
+			tryDealContactDamage(record, nearestTarget, nearestDistance, now)
+		else
+			-- MeleeChase
+			if flatDist > 0.1 then
+				record.humanoid:Move(flatDir.Unit, false)
+			else
+				record.humanoid:Move(Vector3.zero, false)
 			end
+
+			tryDealContactDamage(record, nearestTarget, nearestDistance, now)
 		end
 	end
 end
@@ -464,6 +749,8 @@ function EnemySpawner.Init()
 	-- Siapkan folder ActiveEnemies dan validasi SpawnPoints lebih awal
 	getOrCreateActiveEnemiesFolder()
 	getSpawnPoints()
+
+	RunService.Heartbeat:Connect(stepEnemyProjectiles)
 
 	task.spawn(function()
 		while true do
@@ -509,12 +796,23 @@ function EnemySpawner.SpawnEnemy(enemyId: string): Model?
 		rootPart:SetNetworkOwner(nil)
 	end
 
+	local alignOrientation = attachFacingController(rootPart, enemyDef.facingOffsetDeg)
+
+	local now = os.clock()
+	local initialFireCooldown = enemyDef.fireCooldown or 2.4
+	local initialSlamCooldown = enemyDef.slamCooldown or 5.5
+
 	local record: ActiveEnemyRecord = {
 		model = model,
 		humanoid = humanoid,
 		rootPart = rootPart,
+		alignOrientation = alignOrientation,
 		enemyDef = enemyDef,
 		lastAttackTime = 0,
+		lastFireTime = now - (initialFireCooldown * 0.5),
+		lastSlamTime = now - (initialSlamCooldown * 0.4),
+		isSlamming = false,
+		activeSlamThread = nil,
 		connections = {},
 	}
 
@@ -575,6 +873,9 @@ function EnemySpawner.GetActiveEnemyCount(): number
 end
 
 function EnemySpawner.ClearAllEnemies()
+	roundSessionToken += 1
+	table.clear(activeEnemyProjectiles)
+
 	for model, record in activeEnemies do
 		disconnectRecord(record)
 		activeEnemies[model] = nil
